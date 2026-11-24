@@ -56,7 +56,8 @@ class FakeDriver:
 
 
 def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.2", window_s: float = 30.0,
-         debug_video: bool = False, viewer: str = "rerun", use_driver: bool = False) -> None:
+         debug_video: bool = False, viewer: str = "rerun", use_driver: bool = False, judge: str = "ollama",
+         robometer_url: str = "http://localhost:8000") -> None:
     start_eval_time = time.perf_counter()
     task_name = "Organize_the_table"
 
@@ -82,7 +83,7 @@ def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.
 
     stats = Statistical(config, run_dir=run_dir, name="statistical")
     operation = Operation(config, episodes=n_episodes, run_dir=run_dir, name="operation")
-    long_horizon = LongHorizon(config, run_dir=run_dir, name="long_horizon")
+    long_horizon = LongHorizon(config, run_dir=run_dir, name="long_horizon", judge=judge, robometer_url=robometer_url)
 
     camera = Camera(2).open()
     use_driver = False
@@ -128,11 +129,10 @@ def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.
         print(f"[ep{ep}] reset_failure_rate:", operation.reset_failure_rate(driver))
         print(f"[ep{ep}] human_intervention_rate:", operation.human_intervention_rate(video_path))
 
-        subtasks_completed = [bool(stats.success_rate_value)] 
         
-        print(f"[ep{ep}] subtask_completion_rate:", long_horizon.subtask_completion_rate(subtasks_completed))
-        print(f"[ep{ep}] average_completed_sequence_length:", long_horizon.average_completed_sequence_length(subtasks_completed))
-        print(f"[ep{ep}] failure_position_distribution:", long_horizon.failure_position_distribution(subtasks_completed))
+        print(f"[ep{ep}] subtask_completion_rate:", long_horizon.subtask_completion_rate(video_path))
+        print(f"[ep{ep}] average_completed_sequence_length:", long_horizon.average_completed_sequence_length())
+        print(f"[ep{ep}] failure_position_distribution:", long_horizon.failure_position_distribution())
 
         stats.end_episode()
         operation.end_episode()
@@ -157,6 +157,8 @@ if __name__ == "__main__":
     parser.add_argument("--ip", default="192.168.1.2")
     parser.add_argument("--window_s", type=float, default=30.0, help="seconds at the end of a failed episode sent to the VLM")
     parser.add_argument("--debug_video", action="store_true", help="save the frames sent to the VLM")
+    parser.add_argument("--judge", choices=["ollama", "robometer"], default="ollama", help="who judges subtask completion from the video")
+    parser.add_argument("--robometer_url", default="http://localhost:8000", help="Robometer eval server, used with --judge robometer")
     parser.add_argument("--viewer", choices=["opencv", "rerun"], default=argparse.SUPPRESS)
     parser.add_argument("--no_driver", dest="use_driver", action="store_false", help="use a fake driver (arm not connected)")
     main(**vars(parser.parse_args()))
