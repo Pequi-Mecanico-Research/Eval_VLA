@@ -40,9 +40,6 @@ class SetupConfig:
     in the terminal.
 
     """
-
-    #TODO:Deixar as possíveis variáveis dentro mapping mais rigidas no formato.
-
     robot_embodiment: Mapping[str, Any]
     camera_configuration: Mapping[str, Any]
     action_space: Mapping[str, Any]

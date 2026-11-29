@@ -18,22 +18,19 @@ Estrutura usada para cada método:
 ### `success_rate`
 
 - **Para que serve:** Verificar se a política moveu os objetos da mesa para o recipiente.
-- **O que faz:** Conta os objetos nas ROIs antes e depois da ação da política e compara. Possui dois modos (`task_mode`):
+- **O que faz:** Conta os objetos nas ROIs antes e depois da ação da política e compara. O único modo disponível (`task_mode`) é:
   - `"model_segmentation"`: conta os objetos de `prompt` dentro das ROIs usando `model`, em `before_frame` e `after_frame`. Precisa de `prompt` e `rois`.
-  - `"image_diff"`: conta os objetos comparando cada frame com `reference_frame` (mesa vazia). Precisa de `reference_frame` e `rois`.
 - **Variáveis de entrada:**
 
   | Variável | Descrição |
   |---|---|
   | `task_name` | Tarefa avaliada (atualmente apenas `"Organize_the_table"`). Aceita variações de maiúsculas, separadores (espaço, `_`, `-`, CamelCase), artigos e pequenos erros de digitação (ex.: `"organise the table"`). Nomes desconhecidos geram um aviso e contam como falha. |
-  | `task_mode` | `"model_segmentation"` ou `"image_diff"`. |
+  | `task_mode` | Apenas `"model_segmentation"`; outros valores geram `ValueError`. |
   | `before_frame` | Imagem da mesa logo antes de a política agir. |
   | `after_frame` | Imagem da mesa logo depois de a política agir. |
   | `prompt` | Nomes/descrições dos objetos a segmentar. |
-  | `reference_frame` | Imagem da mesa vazia, usada como base no modo `"image_diff"`. |
   | `rois` | Regiões de interesse onde os objetos começam (mesa) e terminam (recipiente). |
   | `model` | Modelo de detecção usado no modo `"model_segmentation"`: `"sam3"` ou `"yoloworld"` (mais leve e rápido). |
-  | `debug_plots` | Salva as imagens de debug do modo `"image_diff"`. |
   | `weights` | Caminho do arquivo de pesos (ex.: `sam3.pt`) de `model`, usado em `"model_segmentation"`. Se `None`, procura em `model_weights/<model>.pt` dentro do pacote, que não vem no `pip install`; baixe em https://huggingface.co/facebook/sam3 (ver README da raiz). Só é lido na primeira vez que o detector é criado. Com `"yoloworld"`, o peso é baixado automaticamente nesse caminho se não existir (o nome deve ser oficial, ex.: `yolov8s-world.pt`). |
   | `imgsz` | Tamanho (quadrado) da inferência. Se `None`, usa 640 no `"sam2"` e no `"yoloworld"` e 644 no `"sam3"` (múltiplos do stride). Só é lido na primeira vez que o detector é criado. |
   | `conf` | Confiança mínima de uma detecção. Se `None`, usa 0.25 nos modelos SAM e 0.5 no `"yoloworld"`. Só é lido na primeira vez que o detector é criado. |

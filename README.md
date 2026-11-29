@@ -79,7 +79,7 @@ from datetime import datetime
 from pathlib import Path
 
 from examples.operation_eval import JOINT_NAMES
-from examples.statistical_eval_image_diff import CALIBRATION_DIR, fake_policy, load_or_capture_reference
+from examples.full_eval import CALIBRATION_DIR, fake_policy
 from examples.widowx_driver_probe import connect_driver
 from eval_vla.config import SetupConfig
 from eval_vla.metrics.failure_analysis import FailureAnalysis
@@ -125,9 +125,9 @@ camera = Camera(0).open()  # 0 = índice da câmera
 view = make_viewer("rerun", camera)  # visualização ao vivo dos sinais do robô
 driver = connect_driver("192.168.1.2")  # IP do driver do braço
 
-# imagem de referência e regiões de interesse (calibradas uma vez e reutilizadas depois)
-reference_image = load_or_capture_reference(camera, CALIBRATION_DIR / config.task_name / "reference.png")
-rois = RoiSelector.load_or_create(CALIBRATION_DIR / config.task_name / "rois.json", ["table", "container"], reference_image)
+# regiões de interesse (calibradas uma vez e reutilizadas depois)
+rois = RoiSelector.load_or_create(CALIBRATION_DIR / config.task_name / "rois.json", ["table", "container"],
+                                  lambda: camera.capture(CALIBRATION_DIR / config.task_name / "roi_image.png", countdown_s=2))
 
 for ep in range(n_episodes):
     episode_dir = stats.episode_dir(ep)  # pasta run_dir/ep_<n>

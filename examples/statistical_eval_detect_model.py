@@ -8,7 +8,7 @@ from pathlib import Path
 
 from eval_vla.config import SetupConfig
 from eval_vla.metrics.statistical import Statistical
-from eval_vla.vision.camera import Camera, load_image
+from eval_vla.vision.camera import Camera
 from eval_vla.vision.viewer import make_viewer
 from eval_vla.vision.roi_selector import RoiSelector
 
