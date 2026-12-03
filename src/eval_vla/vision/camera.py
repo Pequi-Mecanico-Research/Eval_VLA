@@ -1,13 +1,25 @@
 """Frame capture from a camera connected to the computer (USB / V4L2) with OpenCV.
 
     python -m eval_vla.vision.camera --device 0 --out empty_table.png
+
+`RealSenseEvalCamera` gives the same interface on top of a RealSense that LeRobot already opened (e.g. inside openpi):
+
+    from eval_vla.vision.camera import RealSenseEvalCamera
+
+    camera = RealSenseEvalCamera(robot.cameras["cam_high"]).open()   # after robot.connect()
+
+A camera that was never closed (an exception, Ctrl+C, a forgotten `close()`) is closed when the interpreter exits:
+its recording is finalized, so the video is readable, and the device is released.
 """
 
 from __future__ import annotations
 
 import argparse
+import atexit
+import logging
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Callable
 
@@ -17,6 +29,24 @@ import cv2
 # cv2/config-3.py overwrites QT_QPA_FONTDIR on import, so it must be set after it.
 os.environ["QT_QPA_FONTDIR"] = "/usr/share/fonts/truetype/dejavu"
 import numpy as np
+
+logger = logging.getLogger(__name__)
+
+# cameras opened and not closed yet; `_close_open_cameras` closes the ones left at exit
+_OPEN_CAMERAS: weakref.WeakSet[Camera] = weakref.WeakSet()
+
+
+def _close_open_cameras() -> None:
+    """Closes every camera that was never closed: stops its recording (so the video file is finalized) and releases it."""
+    for camera in list(_OPEN_CAMERAS):
+        try:
+            logger.warning("Camera %r was not closed; closing it now", camera.device)
+            camera.close()
+        except Exception:
+            logger.exception("Could not close camera %r", camera.device)
+
+
+atexit.register(_close_open_cameras)
 
 
 class Camera:
@@ -39,6 +69,7 @@ class Camera:
             raise RuntimeError(f"Could not open camera {self.device!r}")
         for _ in range(self.warmup_frames):
             self._capture.read()
+        _OPEN_CAMERAS.add(self)
         return self
 
 
@@ -169,10 +200,15 @@ class Camera:
 
 
     def close(self) -> None:
-        self.stop_recording()
-        if self._capture is not None:
-            self._capture.release()
-            self._capture = None
+        """Stops the recording and releases the device. Safe to call more than once; the device is released
+        even if the recording had failed."""
+        _OPEN_CAMERAS.discard(self)
+        try:
+            self.stop_recording()
+        finally:
+            if self._capture is not None:
+                self._capture.release()
+                self._capture = None
 
 
     def __enter__(self) -> Camera:
@@ -181,6 +217,74 @@ class Camera:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+
+class _RealSenseCapture:
+    """Mimics the subset of `cv2.VideoCapture` that `Camera` uses, on top of a RealSense already connected by
+    LeRobot. The robot keeps ownership of the device: `release()` is a no-op."""
+
+    def __init__(self, rs_camera, timeout_ms: float = 500) -> None:
+        self._cam = rs_camera
+        self._timeout_ms = timeout_ms
+        self._last: np.ndarray | None = None
+
+    def isOpened(self) -> bool:
+        return bool(self._cam.is_connected)
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        try:
+            frame = self._cam.async_read(timeout_ms=self._timeout_ms)
+        except Exception:
+            logger.exception("Could not read a frame from the RealSense camera")
+            return False, None
+        # LeRobot returns RGB by default (`ColorMode.RGB`); eval_vla (cv2.imwrite / VideoWriter / segmentation) expects BGR.
+        color_mode = getattr(self._cam.config, "color_mode", None)
+        if str(getattr(color_mode, "value", color_mode)).lower() == "rgb":
+            frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+        return True, frame
+
+    def grab(self) -> bool:
+        ok, self._last = self.read()
+        return ok
+
+    def retrieve(self) -> tuple[bool, np.ndarray | None]:
+        return self._last is not None, self._last
+
+    def get(self, prop: int) -> float:
+        value = {
+            cv2.CAP_PROP_FPS: self._cam.fps,
+            cv2.CAP_PROP_FRAME_WIDTH: self._cam.width,
+            cv2.CAP_PROP_FRAME_HEIGHT: self._cam.height,
+        }.get(prop)
+        return float(value or 0.0)
+
+    def release(self) -> None:
+        pass
+
+
+class RealSenseEvalCamera(Camera):
+    """`Camera` (capture, recording, preview) that reads from the robot's RealSense instead of opening a second
+    device with OpenCV.
+
+    Args:
+        rs_camera: LeRobot's RealSense camera, already connected (`robot.connect()`), e.g. `robot.cameras["cam_high"]`.
+            It is not disconnected by `close()`: the robot keeps ownership of the device.
+        device: Name used in messages.
+        timeout_ms: How long a frame read waits for the camera.
+    """
+
+    def __init__(self, rs_camera, device: str = "cam_high", timeout_ms: float = 500) -> None:
+        super().__init__(device=device, warmup_frames=0)
+        self._rs_camera = rs_camera
+        self._timeout_ms = timeout_ms
+
+    def open(self) -> RealSenseEvalCamera:
+        self._capture = _RealSenseCapture(self._rs_camera, self._timeout_ms)
+        if not self._capture.isOpened():
+            self._capture = None
+            raise RuntimeError("The robot's RealSense camera is not connected; call robot.connect() first")
+        _OPEN_CAMERAS.add(self)
+        return self
 
 
 def save_image(image: np.ndarray, path: str | Path) -> Path:

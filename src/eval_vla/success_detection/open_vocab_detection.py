@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from datetime import datetime
 from pathlib import Path
-from ultralytics.models.fastsam import FastSAMPredictor
 
 import cv2
 
@@ -33,9 +33,12 @@ WEIGHTS_DIR = Path(__file__).parent / "model_weights"
 MODEL_WEIGHTS = {
     "sam2": WEIGHTS_DIR / "sam2.1_b.pt", 
     "sam3": WEIGHTS_DIR / "sam3.pt",
-    "yoloworld": WEIGHTS_DIR / "yolov8s-world.pt",
+    "yoloworld": WEIGHTS_DIR / "yolov8x-world.pt", 
+    "yoloe": WEIGHTS_DIR / "yoloe-26x-seg.pt", 
 }
-MODEL_IMGSZ = {"sam2": 640, "sam3": 644, "yoloworld": 640}
+MODEL_image_dim = {"sam2": 640, "sam3": 644, "yoloworld": 640, "yoloe": 640}
+# default `conf` of the YOLO models, the same in image and video mode (the SAM models are set in `__init__`)
+MODEL_CONF = {"yoloworld": 0.5, "yoloe": 0.25}
 
 
 def frames_to_intervals(signal, fps, limiar_on=0.5, limiar_off=0.3, min_dur_s=1, juntar_gap_s=1.5):
@@ -61,55 +64,58 @@ def frames_to_intervals(signal, fps, limiar_on=0.5, limiar_off=0.3, min_dur_s=1,
 
 
 class ObjectDetection:
-    def __init__(self, mode: str, model: str = "sam2", weights: str | Path | None = None, imgsz: int | None = None, conf: float | None = None):
-        """Open-vocabulary detector (SAM2, SAM3 or YOLO-World) used by the success and human-intervention metrics.
+    def __init__(self, mode: str, model_name: str = "sam3", model_weights: str | Path | None = None, image_dim: int | None = None, conf: float | None = None):
+        """Open-vocabulary detector (SAM2, SAM3, YOLO-World or YOLOE) used by the success and human-intervention metrics.
 
         Args:
-            mode: "image" (only with model="sam3" or "yoloworld") or "video".
-            model: "sam2", "sam3" or "yoloworld"; picks the predictor and its default weights.
-            weights: Path to the weights file. If None, uses the file of `MODEL_WEIGHTS[model]` in `model_weights/`
+            mode: "image" (with "sam3", "yoloworld" or "yoloe") or "video" (with "sam2", "sam3", "yoloworld" or "yoloe").
+            model_name: "sam2", "sam3", "yoloworld" or "yoloe"; picks the predictor and its default model_weights.
+            model_weights: Path to the model_weights file. If None, uses the file of `MODEL_WEIGHTS[model]` in `model_weights/`
                 inside the package, which is not shipped with the pip install. YOLO-World weights are downloaded
                 to this path if missing, as long as the file name is an official one (`yolov8{s,m,l,x}-world.pt`
-                or `yolov8{s,m,l,x}-worldv2.pt`). SAM weights must be downloaded manually.
-            imgsz: Inference size. If None, uses `MODEL_IMGSZ[model]`.
-            conf: Minimum confidence of a detection. If None, uses 0.5 for "yoloworld" and, for the SAM models,
-                0.25 in "image" mode and 0.70 in "video" mode.
+                or `yolov8{s,m,l,x}-worldv2.pt`); YOLOE (`yoloe-{11,v8,26}*-seg.pt`) weights
+                are downloaded the same way. SAM weights must be downloaded manually.
+            image_dim: Inference size. If None, uses `MODEL_image_dim[model]`.
+            conf: Minimum confidence of a detection. If None, uses 0.5 for "yoloworld" and 0.25 for "yoloe" (in image and video mode alike)
+                and, for the SAM models, 0.25 in "image" mode and 0.70 in "video" mode.
         """
-        if model not in MODEL_WEIGHTS:
-            raise ValueError(f"model must be one of {list(MODEL_WEIGHTS)}, got {model!r}")
+        if model_name not in MODEL_WEIGHTS:
+            raise ValueError(f"model must be one of {list(MODEL_WEIGHTS)}, got {model_name}")
         if mode not in ("image", "video"):
             raise ValueError(f"mode must be 'image' or 'video', got {mode!r}")
-        if mode == "image" and model == "sam2":
-            raise ValueError("image mode only supports the text-prompted models 'sam3' and 'yoloworld'")
+        if mode == "image" and model_name == "sam2":
+            raise ValueError("image mode only supports the text-prompted models 'sam3', 'yoloworld' and 'yoloe'")
 
         if conf is None:
-            conf = 0.5 if model == "yoloworld" else 0.25 if mode == "image" else 0.70
+            conf = MODEL_CONF.get(model_name, 0.25 if mode == "image" else 0.70)
 
         self.mode = mode
-        self.model = model
+        self.model = model_name
         self._classes: list[str] | None = None
+        self._save_root = f"eval_results/{model_name}_results/{model_name}_{mode}_detections"
+        self.save_dir = self._new_save_dir()
 
         overrides = {"conf": conf,
                      "quantize": 16,
-                     "save": True,
-                     "imgsz": imgsz or MODEL_IMGSZ[model],
-                     "save_dir": f"eval_results/{model}_results/{model}_{mode}_detections_{datetime.now():%d-%m_%H:%M:%S}"}
+                     "save": mode == "video",  # image detections are saved by `_detect_image`, one file per call
+                     "imgsz": image_dim or MODEL_image_dim[model_name],
+                     "save_dir": str(self.save_dir)}
         
-        weights = str(weights or MODEL_WEIGHTS[model])
+        model_weights = str(model_weights or MODEL_WEIGHTS[model_name])
 
-        if model == "yoloworld":
-            from ultralytics import YOLOWorld
+        if model_name in ("yoloworld", "yoloe"):
+            from ultralytics import YOLOE, YOLOWorld
 
-            self.predictor = YOLOWorld(weights)
+            self.predictor = {"yoloworld": YOLOWorld, "yoloe": YOLOE}[model_name](model_weights)
             self.predict_args = overrides
             return
 
-        overrides = {**overrides, "task": "segment", "mode": "predict", "model": weights}
+        overrides = {**overrides, "task": "segment", "mode": "predict", "model": model_weights}
         if mode == "image":
             from ultralytics.models.sam import SAM3SemanticPredictor
 
             self.predictor = SAM3SemanticPredictor(overrides=overrides)
-        elif model == "sam2":
+        elif model_name == "sam2":
             from ultralytics.models.sam import SAM2VideoPredictor
 
             self.predictor = SAM2VideoPredictor(overrides=overrides)
@@ -117,6 +123,39 @@ class ObjectDetection:
             from ultralytics.models.sam import SAM3VideoSemanticPredictor
 
             self.predictor = SAM3VideoSemanticPredictor(overrides=overrides)
+
+
+    def _new_save_dir(self) -> Path:
+        """Creates this detector's own folder `<root>_<N>`, N being the next free number among its siblings.
+
+        Called once, when the detector is created: every detection of the run is saved inside this folder.
+        """
+        root = Path(self._save_root)
+        root.parent.mkdir(parents=True, exist_ok=True)
+        taken = [int(m.group(1)) for d in root.parent.iterdir()
+                 if d.is_dir() and (m := re.fullmatch(rf"{re.escape(root.name)}_(\d+)", d.name))]
+        save_dir = root.parent / f"{root.name}_{max(taken, default=0) + 1}"
+        save_dir.mkdir()
+        return save_dir
+
+
+    @staticmethod
+    def _timestamp() -> str:
+        """`dd-mm_HH:MM:SS.mmm`; the milliseconds keep two detections in the same second from overwriting each other."""
+        now = datetime.now()
+        return f"{now:%d-%m_%H:%M:%S}.{now.microsecond // 1000:03d}"
+
+
+    def _stamp_video(self, video_path: str, stamp: str) -> None:
+        """Renames the video Ultralytics just saved (named after the source) to `<timestamp>_<source>`.
+
+        All videos go straight into `self.save_dir`; the timestamp keeps two episodes with the same file name
+        (`ep0.mp4` of different sessions) from overwriting each other.
+        """
+        stem = Path(video_path).stem
+        for saved in self.save_dir.glob(f"{stem}.*"):
+            if saved.is_file():
+                saved.rename(saved.with_name(f"{stamp}_{saved.name}"))
 
 
     def run(self, source, prompt: list[str], rois: dict | None = None, **kwargs):
@@ -127,22 +166,27 @@ class ObjectDetection:
 
 
     def _set_classes(self, prompt: list[str]) -> None:
-        """Sets the YOLO-World vocabulary, only when it changes (it runs the CLIP text encoder)."""
+        """Sets the YOLO-World / YOLOE vocabulary, only when it changes (it runs the text encoder)."""
+        if self.model == "yoloe" and any(" " in p for p in prompt):
+            raise ValueError(f"YOLOE does not accept prompts with spaces, got {prompt}. Use single words (e.g. 'cube').")
         if prompt != self._classes:
             self.predictor.set_classes(prompt)
             self._classes = list(prompt)
 
 
     def _detect_image(self, image: np.ndarray, prompt: list[str]):
-        if self.model == "yoloworld":
+        if self.model in ("yoloworld", "yoloe"):
             self._set_classes(prompt)
-            return self.predictor.predict(image, **self.predict_args)[0]
-        self.predictor.set_image(image)
-        return self.predictor(text=prompt)[0]
+            result = self.predictor.predict(image, **self.predict_args)[0]
+        else:
+            self.predictor.set_image(image)
+            result = self.predictor(text=prompt)[0]
+        result.save(filename=str(self.save_dir / f"{self._timestamp()}.jpg"))  # image with the boxes drawn
+        return result
 
 
     def _detect_video(self, video_path: str, prompt: list[str]):
-        if self.model == "yoloworld":
+        if self.model in ("yoloworld", "yoloe"):
             self._set_classes(prompt)
             return self.predictor.track(source=video_path, stream=True, **self.predict_args)
         return self.predictor(source=video_path, text=prompt, stream=True)
@@ -173,6 +217,7 @@ class ObjectDetection:
         fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
         capture.release()
 
+        stamp = self._timestamp()
         signal = []
         for r in self._detect_video(video_path, prompt):
             score = 0.0
@@ -182,4 +227,5 @@ class ObjectDetection:
                 if len(valid):
                     score = float(valid.max())
             signal.append(score)
+        self._stamp_video(video_path, stamp)
         return frames_to_intervals(signal, fps)

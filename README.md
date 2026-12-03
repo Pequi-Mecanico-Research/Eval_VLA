@@ -10,7 +10,30 @@ Ao entrar em um repositório que implementa uma política de VLA, basta instalar
 pip install eval_vla
 ```
 
-## Instalação Local
+### Pesos do modelo (SAM3)
+
+O pacote instalado via pip **não inclui os pesos** do SAM3. Eles são necessários nas métricas `success_rate` (modo `"model_segmentation"`) e `human_intervention_rate`.
+
+Foi verificado que o Sam3 funciona melhor para `success_rate` e o "yolov8x-world.pt" para `human_intervention_rate`, já passados como padrão para "model".
+
+1. Baixe o arquivo `sam3.pt` no repositório da Meta no Hugging Face: https://huggingface.co/facebook/sam3 (o acesso é restrito: é preciso solicitar acesso na página do modelo e estar logado).
+2. Passe o caminho do arquivo no parâmetro `weights` das métricas:
+
+```python
+stats.success_rate(..., model="sam3", weights="weights/sam3.pt")
+operation.human_intervention_rate(video_path, model_name="sam3", model_weights="weights/sam3.pt")
+```
+
+### Alternativa leve: YOLO-World
+
+As mesmas métricas aceitam `model="yoloworld"`, bem menor e mais rápido que o SAM3. Os pesos são **baixados automaticamente** no caminho passado em `weights`, caso não existam. O nome do arquivo deve ser um dos oficiais: `yolov8{s,m,l,x}-world.pt` ou `yolov8{s,m,l,x}-worldv2.pt`. Sem `weights`, usa `yolov8s-world.pt`. Na primeira execução o encoder de texto CLIP (ViT-B/32) também é baixado.
+
+```python
+stats.success_rate(..., model="yoloworld", weights="weights/yolov8s-world.pt", conf=0.5)
+operation.human_intervention_rate(video_path, model_name="yoloworld", conf=0.5)
+```
+
+## Instalação Local (Opcional - Rodar testar localmente)
 
 **Recomendação** - Utilizar o uv como gerenciador de pacotes, caso não tenha instalado, siga os passos em https://docs.astral.sh/uv/getting-started/installation/
 
@@ -24,28 +47,7 @@ uv sync
 
 Em seguida, somente implemente as métricas dentro do loop de avaliação da sua política, como mostrado em [Uso como repositório local](#uso-como-repositório-local) e nos arquivos de `examples/`.
 
-### Pesos do modelo (SAM3)
-
-O pacote instalado via pip **não inclui os pesos** do SAM3. Eles são necessários nas métricas `success_rate` (modo `"model_segmentation"`) e `human_intervention_rate`.
-
-1. Baixe o arquivo `sam3.pt` no repositório da Meta no Hugging Face: https://huggingface.co/facebook/sam3 (o acesso é restrito: é preciso solicitar acesso na página do modelo e estar logado).
-2. Passe o caminho do arquivo no parâmetro `weights` das métricas:
-
-```python
-stats.success_rate(..., model="sam3", weights="weights/sam3.pt")
-operation.human_intervention_rate(video_path, model="sam3", weights="weights/sam3.pt")
-```
-
 Se `weights` não for informado, o pacote procura em `model_weights/<modelo>.pt` dentro do próprio pacote, que só existe ao rodar o repositório com os pesos colocados lá.
-
-### Alternativa leve: YOLO-World
-
-As mesmas métricas aceitam `model="yoloworld"`, bem menor e mais rápido que o SAM3. Os pesos são **baixados automaticamente** no caminho passado em `weights`, caso não existam. O nome do arquivo deve ser um dos oficiais: `yolov8{s,m,l,x}-world.pt` ou `yolov8{s,m,l,x}-worldv2.pt`. Sem `weights`, usa `yolov8s-world.pt`. Na primeira execução o encoder de texto CLIP (ViT-B/32) também é baixado.
-
-```python
-stats.success_rate(..., model="yoloworld", weights="weights/yolov8s-world.pt", conf=0.5)
-operation.human_intervention_rate(video_path, model="yoloworld", conf=0.5)
-```
 
 ### Análise de falhas com Hugging Face
 
@@ -132,7 +134,7 @@ rois = RoiSelector.load_or_create(CALIBRATION_DIR / config.task_name / "rois.jso
 for ep in range(n_episodes):
     episode_dir = stats.episode_dir(ep)  # pasta run_dir/ep_<n>
     video_path = episode_dir / "video.mp4"
-    before_frame = camera.capture(episode_dir / "before.png")  # cena antes da tarefa
+    before_task_image = camera.capture(episode_dir / "before.png")  # cena antes da tarefa
     camera.start_recording(video_path, preview=view.preview)
 
     start_time = time.perf_counter()
@@ -155,13 +157,13 @@ for ep in range(n_episodes):
     stats.task_completion_time(start_time, time.perf_counter())
 
     camera.wait_for_enter(f"Episode {ep}: add the objects to the tot before finishing the task, then press Enter...", on_tick=view.update)
-    after_frame = camera.capture(episode_dir / "after.png")  # cena depois da tarefa
+    after_task_image = camera.capture(episode_dir / "after.png")  # cena depois da tarefa
     camera.stop_recording()
 
     # sucesso medido comparando antes/depois com segmentação (SAM3) dentro das ROIs
-    stats.success_rate(config.task_name, "model_segmentation", before_frame, after_frame, prompt=["Cube", "black clock cube"], rois=rois, model="sam3", weights=SAM3_WEIGHTS)
+    stats.success_rate(config.task_name, "model_segmentation", before_task_image, after_task_image, rois=rois, model_name="sam3", model_weights=SAM3_WEIGHTS)  # prompt padrão: ["Toy Cube"]
     operation.reset_failure_rate(driver)
-    operation.human_intervention_rate(video_path, prompt=["hand", "human arm"], model="sam3", weights=SAM3_WEIGHTS)  # detecta mão/braço no vídeo
+    operation.human_intervention_rate(video_path)  # detecta mão/braço no vídeo; padrão: YOLO-World, prompt ["hand", "human_arm"], conf 0.1
 
     subtasks_completed = [bool(stats.success_rate_value)]  # aqui a tarefa tem uma única subtarefa
     long_horizon.subtask_completion_rate(subtasks_completed)
@@ -196,7 +198,6 @@ run_dir/
 ├── <name>.png               # gráficos da execução
 ├── ep_0/
 │   ├── <name>_results.json  # métricas e config do episódio
-│   ├── <name>_episodes.csv  # a linha do episódio
 │   └── video.mp4, before.png, after.png, ...
 └── ep_1/
 ```

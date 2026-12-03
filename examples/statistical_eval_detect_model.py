@@ -22,7 +22,12 @@ def fake_policy(obs):
     return [0.0] * 7
 
 
-def main(n_episodes: int = 2, steps_per_episode: int = 10, prompt: str=["cube"], viewer: str = "rerun") -> None:
+def _numeric(metric: dict) -> dict[str, float]:
+    """The viewer plots numbers only: drops the `*_unit` strings the metrics now return."""
+    return {k: v for k, v in metric.items() if isinstance(v, (int, float))}
+
+
+def main(n_episodes: int = 2, steps_per_episode: int = 10, viewer: str = "rerun") -> None:
     task_name = "Organize_the_table"
 
     config = SetupConfig(
@@ -48,10 +53,11 @@ def main(n_episodes: int = 2, steps_per_episode: int = 10, prompt: str=["cube"],
     rois_path = CALIBRATION_DIR / task_name / "rois.json"
 
     rois = RoiSelector.load_or_create(rois_path, ["table", "container"], lambda: camera.capture(stats.output_dir / "roi_image.png", countdown_s=2))
+    view.log_rois(rois)
 
     for ep in range(n_episodes):
         
-        before_frame = camera.capture(stats.episode_dir(ep) / "before.png")
+        before_task_image = camera.capture(stats.episode_dir(ep) / "before.png")
         camera.start_recording(stats.episode_dir(ep) / "video.mp4", preview=view.preview)
         
         start_time = time.perf_counter()
@@ -61,18 +67,18 @@ def main(n_episodes: int = 2, steps_per_episode: int = 10, prompt: str=["cube"],
             fake_policy(obs=None)
 
             latency = stats.inference_latency(inference_start, time.perf_counter(), steps_per_episode=steps_per_episode)
-            view.update(inference_latency=latency)
+            view.update(inference_latency=_numeric(latency))
 
         completion = stats.task_completion_time(start_time, time.perf_counter())
-        view.update(task_completion=completion)
+        view.update(task_completion=_numeric(completion))
 
         camera.wait_for_enter(f"Episode {ep}: press Enter to run (Adicione os objetos ao Tot antes de finalizar a task.)...", on_tick=view.update)
         
-        after_frame = camera.capture(stats.episode_dir(ep) / "after.png")
+        after_task_image = camera.capture(stats.episode_dir(ep) / "after.png")
         camera.stop_recording()
 
-        result = stats.success_rate(task_name, "model_segmentation", before_frame, after_frame, prompt=prompt, rois=rois)
-        view.update(success_rate={k: float(v) for k, v in result.items() if v is not None})
+        result = stats.success_rate(before_task_image, after_task_image, task_name, "model_segmentation", rois=rois)
+        view.update(success_rate={"successes": float(result["successes"])})
 
         stats.end_episode()
 

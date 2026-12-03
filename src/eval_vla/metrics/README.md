@@ -19,21 +19,21 @@ Estrutura usada para cada método:
 
 - **Para que serve:** Verificar se a política moveu os objetos da mesa para o recipiente.
 - **O que faz:** Conta os objetos nas ROIs antes e depois da ação da política e compara. O único modo disponível (`task_mode`) é:
-  - `"model_segmentation"`: conta os objetos de `prompt` dentro das ROIs usando `model`, em `before_frame` e `after_frame`. Precisa de `prompt` e `rois`.
+  - `"model_segmentation"`: conta os objetos de `prompt` dentro das ROIs usando `model`, em `before_task_image` e `after_task_image`. Precisa de `prompt` e `rois`.
 - **Variáveis de entrada:**
 
   | Variável | Descrição |
   |---|---|
   | `task_name` | Tarefa avaliada (atualmente apenas `"Organize_the_table"`). Aceita variações de maiúsculas, separadores (espaço, `_`, `-`, CamelCase), artigos e pequenos erros de digitação (ex.: `"organise the table"`). Nomes desconhecidos geram um aviso e contam como falha. |
   | `task_mode` | Apenas `"model_segmentation"`; outros valores geram `ValueError`. |
-  | `before_frame` | Imagem da mesa logo antes de a política agir. |
-  | `after_frame` | Imagem da mesa logo depois de a política agir. |
-  | `prompt` | Nomes/descrições dos objetos a segmentar. |
+  | `before_task_image` | Imagem da mesa logo antes de a política agir. |
+  | `after_task_image` | Imagem da mesa logo depois de a política agir. |
+  | `prompt` | Nomes/descrições dos objetos a segmentar (padrão: `["Toy Cube"]`). |
   | `rois` | Regiões de interesse onde os objetos começam (mesa) e terminam (recipiente). |
-  | `model` | Modelo de detecção usado no modo `"model_segmentation"`: `"sam3"` ou `"yoloworld"` (mais leve e rápido). |
-  | `weights` | Caminho do arquivo de pesos (ex.: `sam3.pt`) de `model`, usado em `"model_segmentation"`. Se `None`, procura em `model_weights/<model>.pt` dentro do pacote, que não vem no `pip install`; baixe em https://huggingface.co/facebook/sam3 (ver README da raiz). Só é lido na primeira vez que o detector é criado. Com `"yoloworld"`, o peso é baixado automaticamente nesse caminho se não existir (o nome deve ser oficial, ex.: `yolov8s-world.pt`). |
-  | `imgsz` | Tamanho (quadrado) da inferência. Se `None`, usa 640 no `"sam2"` e no `"yoloworld"` e 644 no `"sam3"` (múltiplos do stride). Só é lido na primeira vez que o detector é criado. |
-  | `conf` | Confiança mínima de uma detecção. Se `None`, usa 0.25 nos modelos SAM e 0.5 no `"yoloworld"`. Só é lido na primeira vez que o detector é criado. |
+  | `model_name` | Modelo de detecção usado no modo `"model_segmentation"`: `"sam3"`, `"yoloworld"` (mais leve e rápido), ou `"yoloe"` (o YOLOE não aceita prompts com espaço). |
+  | `model_weights` | Caminho do arquivo de pesos (ex.: `sam3.pt`) de `model_name`, usado em `"model_segmentation"`. Se `None`, procura em `model_weights/<model_name>.pt` dentro do pacote, que não vem no `pip install`; baixe em https://huggingface.co/facebook/sam3 (ver README da raiz). Só é lido na primeira vez que o detector é criado. Com `"yoloworld"`, o peso é baixado automaticamente nesse caminho se não existir (o nome deve ser oficial, ex.: `yolov8s-world.pt`). |
+  | `image_dim` | Tamanho (quadrado) da inferência. Se `None`, usa 640 no `"sam2"` e no `"yoloworld"` e 644 no `"sam3"` (múltiplos do stride). Só é lido na primeira vez que o detector é criado. |
+  | `conf` | Confiança mínima de uma detecção. Padrão 0.5; `None` usa o padrão do modelo (0.25 nos modelos SAM e no `"yoloe"`, 0.5 no `"yoloworld"`). Só é lido na primeira vez que o detector é criado. |
 
 - **Retorno:** dict com `successes` (bool), `objects_on_table_before` e `objects_in_container_after` (int, ou `None` para tarefas desconhecidas).
 
@@ -47,9 +47,10 @@ Estrutura usada para cada método:
   |---|---|
   | `start_time` | Início do episódio, de `time.perf_counter()`, em segundos. |
   | `end_time` | Fim do episódio, de `time.perf_counter()`, em segundos. |
+  | `format` | Unidade das durações retornadas: `"sec"`, `"min"` (padrão) ou `"hour"`. Usar a mesma em todos os episódios. |
   | `precision` | Casas decimais usadas para arredondar os valores retornados. |
 
-- **Retorno:** dict com `task_completion_sec_list` (duração deste episódio) e `task_completion_sec_mean`, `_median` e `_std` sobre todos os episódios até agora, em segundos.
+- **Retorno:** dict com `task_completion_list` (duração deste episódio), `task_completion_mean`, `_median` e `_std` sobre todos os episódios até agora, e `task_completion_unit` (o `format` usado).
 
 ### `inference_latency`
 
@@ -81,12 +82,12 @@ Estrutura usada para cada método:
   | Variável | Descrição |
   |---|---|
   | `video_path` | Vídeo do episódio. |
-  | `model` | Modelo de detecção usado para encontrar o humano no vídeo: `"sam2"`, `"sam3"` ou `"yoloworld"` (mais leve e rápido). |
-  | `prompt` | Descrições do que conta como intervenção humana (ex.: `"hand"`, `"human arm"`). |
+  | `model_name` | Modelo de detecção usado para encontrar o humano no vídeo (padrão `"yoloworld"`): `"sam2"`, `"sam3"`, `"yoloworld"` (mais leve e rápido) ou `"yoloe"` (não aceita prompts com espaço). |
+  | `prompt` | Descrições do que conta como intervenção humana (padrão: `["hand", "human_arm"]`, sem espaço para também funcionar no `"yoloe"`). |
   | `precision` | Casas decimais usadas para arredondar os valores retornados. |
-  | `weights` | Caminho do arquivo de pesos (ex.: `sam3.pt`) de `model`. Se `None`, procura em `model_weights/<model>.pt` dentro do pacote, que não vem no `pip install`; baixe em https://huggingface.co/facebook/sam3 (ver README da raiz). Só é lido na primeira vez que o detector é criado. Com `"yoloworld"`, o peso é baixado automaticamente nesse caminho se não existir (o nome deve ser oficial, ex.: `yolov8s-world.pt`). |
-  | `imgsz` | Tamanho (quadrado) da inferência. Se `None`, usa 640 no `"sam2"` e no `"yoloworld"` e 644 no `"sam3"` (múltiplos do stride). Só é lido na primeira vez que o detector é criado. |
-  | `conf` | Confiança mínima de uma detecção. Se `None`, usa 0.70 nos modelos SAM e 0.5 no `"yoloworld"`. Só é lido na primeira vez que o detector é criado. |
+  | `model_weights` | Caminho do arquivo de pesos (ex.: `sam3.pt`) de `model_name`. Se `None`, procura em `model_weights/<model_name>.pt` dentro do pacote, que não vem no `pip install`; baixe em https://huggingface.co/facebook/sam3 (ver README da raiz). Só é lido na primeira vez que o detector é criado. Com `"yoloworld"`, o peso é baixado automaticamente nesse caminho se não existir (o nome deve ser oficial, ex.: `yolov8s-world.pt`). |
+  | `image_dim` | Tamanho (quadrado) da inferência. Se `None`, usa 640 no `"sam2"` e no `"yoloworld"` e 644 no `"sam3"` (múltiplos do stride). Só é lido na primeira vez que o detector é criado. |
+  | `conf` | Confiança mínima de uma detecção. Padrão 0.1 (baixo, para achar mãos parcialmente visíveis); `None` usa o padrão do modelo (0.70 nos SAM, 0.5 no `"yoloworld"`). Só é lido na primeira vez que o detector é criado. |
   | `**detection_kwargs` | Argumentos extras repassados para `ObjectDetection.run`. |
 
 - **Retorno:** dict com `human_interventions` (número de intervalos com humano), `human_intervention_sec` (tempo total com humano), `human_intervention_intervals` (lista de (início, fim) em segundos) e `human_intervention_rate` (fração dos `episodes` com ao menos uma intervenção até agora).
@@ -109,24 +110,24 @@ Estrutura usada para cada método:
   | `k` | Número de desvios-padrão do limite calibrado (padrão 5). |
   | `min_samples` | Amostras consecutivas acima do limite que validam a colisão (padrão 5). |
 
-- **Retorno:** dict com `collision_mode`, `collision_detected` (neste episódio), `collision_values` (sinal atual por junta, sem a média), `collision_thresholds`, `collision_streaks` (maior sequência acima do limite por junta), `collision_min_samples` e `collision_peaks` (maior valor absoluto, só para registro). Levanta `ValueError` para modo inválido ou calibração de outro modo, e `FileNotFoundError` se o arquivo não existir.
+- **Retorno:** dict com `collision_mode`, `collision_detected` (neste episódio), `collision_values` (sinal atual por junta, sem a média), `collision_thresholds`, `collision_streaks` (maior sequência acima do limite por junta), `collision_min_samples` `collision_peaks` (maior valor absoluto por junta no episódio) e `collision_episode` (lista dos steps do episódio em que alguma junta passou do limite; um step é cada chamada da função, começando em 0). Levanta `ValueError` para modo inválido ou calibração de outro modo, e `FileNotFoundError` se o arquivo não existir.
 
 ### `jerks_rate`
 
 - **Para que serve:** Detectar movimento brusco (mudança abrupta de aceleração) das juntas durante o episódio.
-- **O que faz:** Chamar a cada passo de controle. As acelerações das juntas passam por uma mediana móvel (remove picos de 1 amostra) e uma média móvel (reduz ruído); o jerk é o gradiente do sinal filtrado. Cada vez que o `|jerk|` de uma junta passa do limite conta 1 ocorrência (precisa voltar para baixo para contar de novo). O episódio é marcado quando uma mesma junta atinge `min_occurrences`. As primeiras `median_window + smoothing_window - 1` chamadas do episódio retornam jerk zero, e chamadas com timestamp repetido são ignoradas.
+- **O que faz:** Chamar a cada passo de controle. O driver da Trossen sempre devolve aceleração zero, então o jerk é a **segunda derivada da velocidade**: as velocidades das juntas passam por uma mediana móvel (remove picos de 1 amostra) e uma média móvel (reduz ruído), e o jerk é a diferença de duas acelerações consecutivas (diferenças finitas da velocidade filtrada) dividida pelo tempo entre elas. Cada vez que o `|jerk|` de uma junta passa do limite conta 1 ocorrência (precisa voltar para baixo para contar de novo). O episódio é marcado quando uma mesma junta atinge `min_occurrences`. As janelas são em amostras: as primeiras `median_window + smoothing_window` chamadas do episódio retornam jerk zero (duas derivadas precisam de 3 amostras filtradas). Chamadas com timestamp repetido são ignoradas pelo filtro, mas contam como step. Um step é cada chamada da função no episódio (começando em 0).
 - **Variáveis de entrada:**
 
   | Variável | Descrição |
   |---|---|
   | `driver` | Driver do braço Trossen conectado, lido a cada chamada. |
-  | `joint_jerk_thresholds` | Jerk máximo aceito por junta, em rad/s³ (m/s³ para a garra). Com o filtro os valores ficam menores; calibre no robô. |
+  | `joint_jerk_thresholds` | Jerk máximo aceito por junta, em rad/s³ (m/s³ para a garra). Calculado pela 2ª derivada da velocidade filtrada: calibre no robô. |
   | `min_occurrences` | Ocorrências de uma mesma junta para marcar o episódio (padrão 3). |
   | `median_window` | Amostras da mediana móvel (padrão 3). Lido na primeira chamada de cada episódio. |
   | `smoothing_window` | Amostras da média móvel (padrão 5). Lido na primeira chamada de cada episódio. |
   | `precision` | Casas decimais usadas para arredondar os valores retornados. |
 
-- **Retorno:** dict com `jerks_detected` (neste episódio), `jerks_values` (jerk atual por junta, com sinal), `jerks_thresholds`, `jerks_exceedances` (ocorrências por junta no episódio) e `jerks_min_occurrences`. No CSV, `jerks_values` é o do último passo do episódio.
+- **Retorno:** dict com `jerks_detected` (neste episódio), `jerks_values` (jerk atual por junta, com sinal), `jerks_thresholds`, `jerks_exceedances` (ocorrências por junta no episódio), `jerks_min_occurrences`, `jerks_peaks` (maior `|jerk|` por junta no episódio) e `jerks_episode` (lista dos steps do episódio em que alguma junta passou do limite). No CSV, `jerks_values` é o do último passo do episódio. Como mudou de aceleração para velocidade, os limites de `joint_jerk_thresholds` precisam ser recalibrados.
 
 ### `reset_failure_rate`
 
@@ -141,7 +142,7 @@ Estrutura usada para cada método:
   | `tolerance` | Erro absoluto máximo aceito por junta; acima dele o reset conta como falho. |
   | `precision` | Casas decimais usadas para arredondar os valores retornados. |
 
-- **Retorno:** dict com `reset_failed` (neste episódio), `reset_max_joint_error`, `reset_joint_errors` (por junta) e `reset_failure_rate` (fração dos episódios com reset falho até agora).
+- **Retorno:** dict com `reset_failed` (neste episódio), `reset_max_joint_error`, `reset_joint_errors` (por junta), `reset_tolerance` e `reset_failure_rate` (fração dos episódios com reset falho até agora).
 
 ---
 

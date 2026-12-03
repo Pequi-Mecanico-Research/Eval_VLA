@@ -20,13 +20,13 @@ DEFAULT_MODELS = {"ollama": "qwen3.5:latest", "hf": "Qwen/Qwen3.5-9B"}
 HF_WEIGHTS_DIR = Path(__file__).parent / "model_weights"
 
 FAILURE_DESCRIPTIONS = {
-    "perception": "the policy misidentifies or fails to locate the target object",
-    "language_understanding": "the executed behavior does not match the instruction semantics",
-    "planning": "the policy selects an incorrect or suboptimal action sequence",
-    "grasping": "the end-effector fails to acquire or maintain a stable grasp",
-    "control": "the low-level controller produces jerky, oscillatory, or divergent motions",
-    "recovery": "the policy fails to recover after an intermediate error",
-    "hardware": "the trial fails due to mechanical, sensor, or calibration issues unrelated to the policy",
+    "perception": "the policy misidentifies or fails to locate the target object not moving at all or to the right direction.",
+    "language_understanding": "the executed behavior does not match the instruction semantics.",
+    "planning": "the policy selects an incorrect or suboptimal action sequence.",
+    "grasping": "the end-effector fails to maintain a stable grasp.",
+    "control": "the low-level controller produces jerky, oscillatory, or divergent motions.",
+    "recovery": "the policy fails to recover after an intermediate error.",
+    "hardware": "the trial fails due to policy action out of range when the episode suddenly stops, mechanical, sensor, or calibration issues unrelated to the policy.",
 }
 
 
@@ -84,7 +84,7 @@ def build_prompt(task: str, success_criteria: str, n_frames: int, window_s: floa
     types = "\n".join(f"- {name}: {desc}" for name, desc in FAILURE_DESCRIPTIONS.items())
     return (
         f"These are {n_frames} frames, in chronological order, from the last {window_s:g} seconds of a robot manipulation "
-        f"episode that FAILED.\nTask: {task}\nSuccess criteria: {success_criteria},\n\n"
+        f"This shows an episode that FAILED.\nTask: {task}\nSuccess criteria: {success_criteria},\n\n"
         f"Classify the main cause of the failure as exactly one of:\n{types}\n\n"
         "Answer with only the failure type name, exactly as written above, and nothing else."
     )

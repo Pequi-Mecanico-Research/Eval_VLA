@@ -88,8 +88,8 @@ class EvalVLA:
     def end_episode(self, **extra) -> None:
         """Call once per episode.
 
-        Saves the episode metadata (JSON and one-row CSV) in its `ep_<n>` folder, appends it to the CSV of the
-        whole run, refreshes the graphs of the run and, with `config.wandb`, sends them to Weights & Biases.
+        Saves the episode metrics (JSON only) in its `ep_<n>` folder, appends the episode to the CSV in the root of
+        the run, refreshes the graphs of the run and, with `config.wandb`, logs the same charts, rebuilt from the CSV, to Weights & Biases.
         The metric results are then cleared for the next episode.
 
         Args:
@@ -101,22 +101,16 @@ class EvalVLA:
         folder = self.episode_dir(row["episode"] - 1)
 
         self._save_json(folder, row["episode"] - 1)
-        episode_csv = folder / self.csv_path.name
-        episode_csv.unlink(missing_ok=True)
-        self._append_csv(episode_csv, row)
         self._append_csv(self.csv_path, row)
 
-        graphs = True
         try:
             self._save_graphs()
         except Exception as exc:  
-            graphs = False
             print(f"Could not save graphs: {exc!r}")
 
         if self._wandb_run is not None:
-            graph = self.output_dir / f"{self.name}.png"
             try:
-                log_episode(self._wandb_run, self.name, row, self._history, graph if graphs and graph.exists() else None)
+                log_episode(self._wandb_run, self.name, row, self._history, self.csv_path)
             except Exception as exc: 
                 print(f"Could not log to wandb: {exc!r}")
 
