@@ -83,7 +83,7 @@ def save_debug_video(frames: list[bytes], path: str | Path, fps: float = 2.0) ->
 def build_prompt(task: str, success_criteria: str, n_frames: int, window_s: float) -> str:
     types = "\n".join(f"- {name}: {desc}" for name, desc in FAILURE_DESCRIPTIONS.items())
     return (
-        f"These are {n_frames} frames, in chronological order, from the last {window_s:g} seconds of a robot manipulation "
+        f"These are {n_frames} frames, in chronological order, from the last seconds of a robot manipulation episode."
         f"This shows an episode that FAILED.\nTask: {task}\nSuccess criteria: {success_criteria},\n\n"
         f"Classify the main cause of the failure as exactly one of:\n{types}\n\n"
         "Answer with only the failure type name, exactly as written above, and nothing else."
@@ -168,7 +168,7 @@ def _infer_hf(frames: list[bytes], prompt: str, model: str, model_weights: str |
 def classify_failure(video_path: str | Path, task: str, success_criteria: str, window_s: float = 30.0,
                      n_frames: int = 16, model: str | None = None, host: str = "http://localhost:11434",
                      timeout_s: float = 300.0, debug_video_path: str | Path | None = None,
-                     num_ctx: int = 16384, mode: str = "ollama",
+                     num_ctx: int = 16384, mode: str = "hf",
                      model_weights: str | Path | None = None) -> tuple[str | None, str]:
     """Asks a vision-language model which failure type the end of the video shows.
 
@@ -185,8 +185,10 @@ def classify_failure(video_path: str | Path, task: str, success_criteria: str, w
     Raises:
         ValueError: If `mode` is not "ollama" or "hf".
     """
+
     if mode not in DEFAULT_MODELS:
         raise ValueError(f"mode must be one of {list(DEFAULT_MODELS)}, got {mode!r}")
+    
     model = model or DEFAULT_MODELS[mode]
 
     frames = sample_frames(video_path, window_s, n_frames)
