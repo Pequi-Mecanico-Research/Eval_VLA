@@ -22,7 +22,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 
-from .success_detection.vlm_failure import FAILURE_DESCRIPTIONS
+from .foundation_models.vlm_failure import FAILURE_DESCRIPTIONS
 
 STYLE_NAME = "Solarize_Light2"
 
@@ -31,12 +31,14 @@ COLORS = {"blue": "#268BD2", "orange": "#CB4B16", "green": "#859900", "red": "#D
           "sky": "#2AA198", "purple": "#6C71C4", "grey": "#657B83", "light_yellow": "#E3BC3F",
           "bright_orange": "#F28C1E", "azure": "#1E84F2",  # azure is the complement of bright_orange on the color wheel
           "aqua": "#1FBF9F", "crimson": "#BF1F3F",         # crimson is the complement of aqua
-          "blue_black": "#0B1522", "dark_brown": "#5A2E0C"}  # dark_brown is the complement of blue_black
+          "blue_black": "#0B1522", "dark_brown": "#5A2E0C",  # dark_brown is the complement of blue_black
+          "olive": "#C4BF6C"}                                  # olive is the complement of purple
 
 # (True / error color, False / ok color) of each boolean metric: the second is the complement of the first
 METRIC_COLORS = {"collision": (COLORS["blue_black"], COLORS["dark_brown"]),
                  "jerks": (COLORS["aqua"], COLORS["crimson"]),
-                 "reset": (COLORS["bright_orange"], COLORS["azure"])}
+                 "reset": (COLORS["bright_orange"], COLORS["azure"]),
+                 "human_intervention": (COLORS["purple"], COLORS["olive"])}
 
 SAVE_SETTINGS = {"savefig.dpi": 150, "savefig.bbox": "tight"}
 
@@ -218,6 +220,38 @@ def _boolean_row(axes, data: dict, episodes: np.ndarray, flag_column: str, metri
                        error_color=true_color, ok_color=false_color)
 
 
+def _human_intervention_row(axes, data: dict, episodes: np.ndarray) -> None:
+    """Time with a human per episode, share of the episodes with an intervention and when they happen in the episode."""
+    ax_time, ax_pie, ax_when = axes
+    true_color, false_color = METRIC_COLORS["human_intervention"]
+
+    if _has(data, "human_intervention_sec"):
+        ax_time.bar(episodes, _floats(data["human_intervention_sec"]), width=0.6, color=true_color)
+        ax_time.set(ylabel="seconds", title="Human intervention time per episode")
+        _episodes(ax_time)
+    else:
+        _empty(ax_time, "Human intervention time per episode")
+
+    if _has(data, "human_interventions"):
+        flags = np.array([bool(v) for v in data["human_interventions"] if v is not None], dtype=bool)
+        boolean_pie(ax_pie, flags, "Human intervention rate", true_color=true_color, false_color=false_color)
+    else:
+        _empty(ax_pie, "Human intervention rate")
+
+    # one point per detected interval: where it starts in the episode (x) and how long it lasts (y)
+    points = [(episode, float(a), float(b) - float(a))
+              for episode, intervals in zip(episodes, data.get("human_intervention_intervals", []))
+              for a, b in (intervals or [])]
+    if points:
+        episode_of, starts, durations = (np.array(column) for column in zip(*points))
+        scatter = ax_when.scatter(starts, durations, c=episode_of, cmap="viridis", s=40, alpha=0.8, edgecolors="white")
+        colorbar = ax_when.get_figure().colorbar(scatter, ax=ax_when, label="episode")
+        colorbar.ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+        ax_when.set(xlabel="time in the episode (s)", ylabel="detection duration (s)", title="When the interventions happen", xlim=(0, None), ylim=(0, None))
+    else:
+        _empty(ax_when, "When the interventions happen", "no intervention detected" if _has(data, "human_intervention_intervals") else "no data yet")
+
+
 def plot_operation(csv_path: str | Path, out_dir: str | Path, title: str = "") -> Path:
     data = _read_csv(csv_path)
 
@@ -237,24 +271,25 @@ def plot_operation(csv_path: str | Path, out_dir: str | Path, title: str = "") -
                      ("Reset failed per episode", "Reset failure rate", "Reset: mean joint error (all episodes)"),
                      "reset_joint_errors", "reset_tolerance", "absolute error", gripper=True)
 
-        ax = fig.add_subplot(grid[3, :])
-        if _has(data, "human_intervention_sec"):
-            ax.bar(episodes, _floats(data["human_intervention_sec"]), width=0.6, color=COLORS["purple"])
-            ax.set(ylabel="seconds", title="Human intervention time")
-            _episodes(ax)
-        else:
-            _empty(ax, "Human intervention time")
+        _human_intervention_row([fig.add_subplot(grid[3, i]) for i in range(3)], data, episodes)
 
         return _save(fig, out_dir, "operation")
+
+
+def _purples(n: int) -> list:
+    """`n` shades of purple, from light to dark (one per failure type in the pie)."""
+    import matplotlib
+
+    return [matplotlib.colormaps["Purples"](v) for v in np.linspace(0.35, 0.95, max(n, 1))][:n]
 
 
 def plot_failure_analysis(csv_path: str | Path, out_dir: str | Path, title: str = "") -> Path:
     data = _read_csv(csv_path)
 
     with _style():
-        fig = Figure(figsize=(7, 4.2), layout="constrained")
+        fig = Figure(figsize=(21, 5), layout="constrained")
         fig.suptitle(title)
-        ax = fig.subplots()
+        ax, ax_pie, ax_scatter = fig.subplots(1, 3)
 
         if _has(data, "vlm_failure_type"):
             types = data["vlm_failure_type"]
@@ -264,9 +299,34 @@ def plot_failure_analysis(csv_path: str | Path, out_dir: str | Path, title: str 
             ax.bar_label(bars, padding=3)
             ax.invert_yaxis()
             ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-            ax.set(xlabel="episodes", title=f"Failure type (n={len(types)}, unclassified={sum(t not in categories for t in types)})")
+            ax.set(xlabel="episodes", title=f"Failure type (n={len(types)})")
+
+            # share of each failure type; replies outside the known types are grouped as "unclassified"
+            slices = [(c, n) for c, n in zip(categories, counts) if n > 0]
+            unclassified = sum(t not in categories for t in types)
+            if unclassified:
+                slices.append(("unclassified", unclassified))
+            shades = _purples(len(slices))
+            _, _, percents = ax_pie.pie([n for _, n in slices], labels=[c for c, _ in slices], colors=shades,
+                                        autopct=lambda pct: f"{pct:.1f}%", startangle=90, counterclock=False,
+                                        wedgeprops={"edgecolor": "white"}, textprops={"fontsize": 9})
+            for text, (r, g, b, _) in zip(percents, shades):  # white percentage on the dark slices
+                text.set_color("white" if 0.299 * r + 0.587 * g + 0.114 * b < 0.5 else "black")
+            ax_pie.set_title(f"Failure type share ({len(types)} failed episodes)")
+
+            # which episode had which failure type
+            columns = categories + (["unclassified"] if unclassified else [])
+            episodes = data.get("episode", list(range(1, len(types) + 1)))
+            x = [columns.index(t if t in categories else "unclassified") for t in types]
+            ax_scatter.scatter(x, episodes, s=70, color=COLORS["purple"], edgecolors="white", zorder=3)
+            ax_scatter.set_xticks(range(len(columns)), columns, rotation=30, ha="right")
+            ax_scatter.set_xlim(-0.5, len(columns) - 0.5)
+            ax_scatter.yaxis.set_major_locator(MaxNLocator(integer=True))
+            ax_scatter.set(xlabel="failure type", ylabel="episode", title="Failure type per episode")
         else:
             _empty(ax, "Failure type")
+            _empty(ax_pie, "Failure type share")
+            _empty(ax_scatter, "Failure type per episode")
 
         return _save(fig, out_dir, "failure_analysis")
 

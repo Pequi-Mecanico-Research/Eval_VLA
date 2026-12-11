@@ -70,13 +70,30 @@ class EvalVLA:
 
 
     def _append_csv(self, path: Path, row: dict) -> None:
-        new_file = not path.exists()
+        """Appends `row` under the existing header; missing columns stay empty and new columns extend the header."""
+        if not path.exists():
+            with path.open("w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=list(row.keys()))
+                writer.writeheader()
+                writer.writerow(row)
+            return
+
+        with path.open(newline="") as f:
+            reader = csv.DictReader(f)
+            fieldnames = list(reader.fieldnames or [])
+            rows = list(reader)
+
+        new_columns = [key for key in row if key not in fieldnames]
+        if new_columns:  # rewrite the file with the extended header
+            with path.open("w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=fieldnames + new_columns, restval="")
+                writer.writeheader()
+                writer.writerows(rows)
+                writer.writerow(row)
+            return
 
         with path.open("a", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=list(row.keys()), extrasaction="ignore")
-            if new_file:
-                writer.writeheader()
-            writer.writerow(row)
+            csv.DictWriter(f, fieldnames=fieldnames, restval="").writerow(row)
 
 
 

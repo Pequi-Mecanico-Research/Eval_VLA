@@ -51,91 +51,89 @@ def _joint_names(count: int, gripper: bool) -> list[str]:
     return [f"joint_{i}" for i in range(count - gripper)] + ["gripper"] * gripper
 
 
-def _boolean_charts(family: str, data: dict, flag_column: str, name: str, title: str) -> dict:
-    """wandb version of `boolean_bar` + `boolean_pie`: True/False per episode, and the share of each value."""
+# custom chart preset of a vertical bar (wandb.plot.bar is horizontal), one bar group per category and one bar per run
+VERTICAL_BAR_PRESET = "eval-vla-vertical-bar"
+_VERTICAL_BAR_SPEC = {
+    "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+    "data": {"name": "wandb"},
+    "title": "${string:title}",
+    "mark": {"type": "bar", "tooltip": True},
+    "encoding": {
+        "x": {"field": "${field:label}", "type": "nominal", "axis": {"labelAngle": 0}},
+        "xOffset": {"field": "name", "type": "nominal"},
+        "y": {"field": "${field:value}", "type": "quantitative"},
+        "color": {"field": "name", "type": "nominal", "title": "run"},
+    },
+}
+_vertical_bar_id: str | None = None
+
+
+def _vertical_bar_preset() -> str:
+    """Id (`entity/name`) of the vertical bar preset, created in the entity of the run the first time it is needed."""
+    global _vertical_bar_id
+    if _vertical_bar_id is None:
+        import wandb
+
+        entity = wandb.run.entity
+        try:
+            _vertical_bar_id = wandb.Api().create_custom_chart(entity=entity, name=VERTICAL_BAR_PRESET, display_name="Eval VLA vertical bar",
+                                                               spec_type="vega2", access="private", spec=_VERTICAL_BAR_SPEC)
+        except Exception as exc:  # already created by an earlier run
+            if "exist" not in str(exc).lower():
+                print(f"Could not create the wandb chart preset {VERTICAL_BAR_PRESET!r}, using the existing one: {exc!r}")
+            _vertical_bar_id = f"{entity}/{VERTICAL_BAR_PRESET}"
+    return _vertical_bar_id
+
+
+def vertical_bar(table, label: str, value: str, title: str):
+    """Same as `wandb.plot.bar`, with vertical bars."""
     import wandb
 
-    if flag_column not in data:
+    return wandb.plot_table(_vertical_bar_preset(), table, {"label": label, "value": value}, {"title": title})
+
+
+def _share_chart(family: str, flags: list[bool], name: str, title: str) -> dict:
+    """wandb version of `boolean_pie`: share of the episodes with each value, as vertical bars (wandb has no pie)."""
+    import wandb
+
+    if not flags:
         return {}
-    known = [(e, bool(v)) for e, v in zip(data["episode"], data[flag_column]) if v is not None]
-    if not known:
-        return {}
-    flags = [f for _, f in known]
-    per_episode = wandb.Table(columns=["episode", "value"], data=[[str(e), 1 if f else -1] for e, f in known])
     share = wandb.Table(columns=["value", "episodes (%)"],
                         data=[["True", 100 * sum(flags) / len(flags)], ["False", 100 * (len(flags) - sum(flags)) / len(flags)]])
-    return {
-        f"{family}/{name}_per_episode": wandb.plot.bar(per_episode, "episode", "value", title=f"{title} per episode (1 = True, -1 = False)"),
-        f"{family}/{name}_share": wandb.plot.bar(share, "value", "episodes (%)", title=f"{title} rate: {sum(flags)}/{len(flags)} episodes"),
-    }
+    return {f"{family}/{name}_share": vertical_bar(share, "value", "episodes (%)", f"{title} rate: {sum(flags)}/{len(flags)} episodes")}
 
 
-def _joint_chart(family: str, data: dict, column: str, limit_column: str, name: str, title: str, gripper: bool) -> dict:
-    """wandb version of `_joint_mean_errors`: mean per joint over the episodes against the threshold of each joint."""
-    import wandb
-
-    rows = [v for v in data.get(column, []) if v]
-    if not rows:
-        return {}
-    means = np.mean(np.array(rows, dtype=float), axis=0)
-    limits = [v for v in data.get(limit_column, []) if v is not None]
-    names = _joint_names(len(means), gripper)
-    # two series on the joint axis: the mean and its threshold (a scalar threshold is the same for every joint)
-    ys, keys = [means.tolist()], ["mean"]
-    if limits:
-        ys.append(np.broadcast_to(np.asarray(limits[-1], dtype=float), means.shape).tolist())
-        keys.append("threshold")
-    return {f"{family}/{name}_mean_per_joint": wandb.plot.line_series(
-        xs=list(range(len(means))), ys=ys, keys=keys, title=f"{title}: mean per joint (x: {', '.join(names)})", xname="joint")}
-
-
-def _line_chart(family: str, data: dict, episodes: list, columns: dict, name: str, title: str) -> dict:
-    import wandb
-
-    series = {label: data[col] for label, col in columns.items() if col in data}
-    if not series:
-        return {}
-    ys = [[np.nan if v is None else float(v) for v in values] for values in series.values()]
-    return {f"{family}/{name}": wandb.plot.line_series(xs=list(episodes), ys=ys, keys=list(series), title=title, xname="episode")}
+def _flags(data: dict, column: str) -> list[bool]:
+    return [bool(v) for v in data.get(column, []) if v is not None]
 
 
 def csv_charts(family: str, csv_path: Path) -> dict:
-    """The charts of the local graphs of `family` (see `plots.py`), as wandb charts built from its CSV.
+    """The charts of the local graphs of `family` (see `plots.py`) that are not a value per episode, built from its CSV.
 
-    Each chart is one wandb panel with a fixed key, so the same panel exists in every run and the runs can be
-    compared in the project workspace. A pie is shown as a bar of the True/False share, wandb has no pie chart.
+    The values per episode (completion time, latency, peaks per joint...) are logged as scalars by `log_episode`,
+    so wandb draws them as its native line plots, one line per run. Each chart here is one wandb panel with a fixed
+    key, so the same panel exists in every run and the runs can be compared in the project workspace.
     """
-    from .plots import _read_csv
+    import wandb
+    from .plots import FAILURE_DESCRIPTIONS, _read_csv
 
     data = _read_csv(csv_path)
     if "episode" not in data:
         return {}
-    episodes = data["episode"]
     charts: dict = {}
 
     if family == "statistical":
-        charts |= _boolean_charts(family, data, "successes", "success", "Success")
-        charts |= _line_chart(family, data, episodes, {"completion time": "task_completion_list", "mean": "task_completion_mean"},
-                              "task_completion_time", "Task completion time")
-        charts |= _line_chart(family, data, episodes, {"episode mean": "inference_latency_mean"}, "inference_latency", "Inference latency")
+        charts |= _share_chart(family, _flags(data, "successes"), "success", "Success")
     elif family == "operation":
-        for name, (flag, peaks, limit, title, gripper) in _BOOLEAN_METRICS.items():
-            charts |= _boolean_charts(family, data, flag, name, title)
-            charts |= _joint_chart(family, data, peaks, limit, name, title, gripper)
-        if "human_intervention_sec" in data:
-            import wandb
-
-            table = wandb.Table(columns=["episode", "seconds"], data=[
-                [str(e), float(v)] for e, v in zip(episodes, data["human_intervention_sec"]) if v is not None])
-            charts[f"{family}/human_intervention_time"] = wandb.plot.bar(table, "episode", "seconds", title="Human intervention time")
-    elif family == "long_horizon":
-        charts |= _line_chart(family, data, episodes, {"fraction of subtasks": "subtask_completion_rate"}, "subtask_completion_rate", "Subtask completion rate")
-        charts |= _line_chart(family, data, episodes, {"subtasks": "average_completed_sequence_length"}, "average_completed_sequence_length",
-                              "Average completed sequence length")
+        for name, (flag, _, _, title, _) in _BOOLEAN_METRICS.items():
+            charts |= _share_chart(family, _flags(data, flag), name, title)
+        charts |= _share_chart(family, _flags(data, "human_interventions"), "human_intervention", "Human intervention")
+        points = [[float(a), float(b) - float(a)] for intervals in data.get("human_intervention_intervals", []) for a, b in (intervals or [])]
+        if points:
+            table = wandb.Table(columns=["time in the episode (s)", "detection duration (s)"], data=points)
+            charts[f"{family}/human_intervention_when"] = wandb.plot.scatter(
+                table, "time in the episode (s)", "detection duration (s)", title="When the interventions happen")
     elif family == "failure_analysis" and "vlm_failure_type" in data:
-        import wandb
-        from .plots import FAILURE_DESCRIPTIONS
-
         types = data["vlm_failure_type"]
         table = wandb.Table(columns=["failure type", "episodes"], data=[[c, types.count(c)] for c in FAILURE_DESCRIPTIONS])
         charts[f"{family}/failure_type"] = wandb.plot.bar(table, "failure type", "episodes", title="Failure type")
@@ -150,7 +148,8 @@ def csv_summary(family: str, csv_path: Path) -> dict:
     data = _read_csv(csv_path)
     summary: dict = {}
     flags = {"statistical": {"successes": "success_rate"},
-             "operation": {flag: flag.replace("_detected", "_rate").replace("_failed", "_failure_rate") for flag, *_ in _BOOLEAN_METRICS.values()}}
+             "operation": {flag: flag.replace("_detected", "_rate").replace("_failed", "_failure_rate") for flag, *_ in _BOOLEAN_METRICS.values()}
+                          | {"human_interventions": "human_intervention_episode_rate"}}
     for column, key in flags.get(family, {}).items():
         values = [bool(v) for v in data.get(column, []) if v is not None]
         if values:

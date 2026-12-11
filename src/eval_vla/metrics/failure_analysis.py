@@ -6,7 +6,7 @@ from pathlib import Path
 from ..base import EvalVLA, metric
 from ..config import SetupConfig
 from ..plots import plot_failure_analysis
-from ..success_detection.vlm_failure import DEFAULT_MODELS, classify_failure
+from ..foundation_models.vlm_failure import DEFAULT_MODELS, classify_failure
 
 
 class FailureType(str, Enum):

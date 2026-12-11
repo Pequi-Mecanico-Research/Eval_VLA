@@ -8,6 +8,5 @@ eval_results/
 .env
 **/model_weights/
 wandb/
-examples/eval_from_dir.py
-examples/draw_rois.py
 mobileclip2_b.ts
+calibration/Organize_the_table/

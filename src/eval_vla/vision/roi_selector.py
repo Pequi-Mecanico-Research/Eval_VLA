@@ -9,6 +9,8 @@ Controls (OpenCV window):
     Enter / space     close the current polygon (>= 3 vertices) and go to the next name
     Esc               cancel without saving
 
+`RoiSelector.create_automatic(image, ["container"], "rois.json")` segments the ROIs with SAM3 instead of drawing them.
+
 Besides `rois.json`, `create_rois` saves `rois_preview.png` (filled, outlined and labeled polygons) next to it.
 `rois_to_rerun(rois)` logs the polygons over the camera image of the Rerun viewer (`RerunViewer.log_rois`).
 """
@@ -164,10 +166,62 @@ class RoiSelector:
 
 
     @staticmethod
-    def load_or_create(rois_path: str | Path, names: list[str], image: np.ndarray | Callable[[], np.ndarray]) -> Rois:
+    def load_or_create(rois_path: str | Path, names: list[str], image: np.ndarray | Callable[[], np.ndarray],
+                       automatic: bool = True, **automatic_kwargs) -> Rois:
+        """Loads `rois_path` if it exists, otherwise creates it: drawn by hand, or with SAM3 if `automatic`
+        (`automatic_kwargs` go to `create_automatic`)."""
+        
         if Path(rois_path).exists():
             return load_rois(rois_path)
-        return create_rois(image() if callable(image) else image, names, rois_path)
+        
+        image = image() if callable(image) else image
+        if automatic:
+            return RoiSelector.create_automatic(image, names, rois_path, **automatic_kwargs)
+        return create_rois(image, names, rois_path)
+
+
+    @staticmethod
+    def create_automatic(image: np.ndarray, names: list[str], save_path: str | Path, prompts: dict[str, str] | None = None,
+                         model_weights: str | Path | None = None, conf: float = 0.5, epsilon: float = 0.005,
+                         preview: bool = True) -> Rois:
+        """Creates the ROIs by segmenting each name in the reference `image` with SAM3, and saves them to JSON.
+
+        Each ROI is the polygon of the most confident SAM3 mask of its prompt (e.g. the container on the empty
+        table), simplified to a few vertices. Check `rois_preview.png` before using the ROIs.
+
+        Args:
+            image: BGR reference image (e.g. the scene before the task).
+            names: ROI names; each is also the text prompt of SAM3 unless `prompts` says otherwise.
+            save_path: JSON file of the ROIs.
+            prompts: Text prompt by ROI name, e.g. `{"container": "plastic box"}`.
+            model_weights: SAM3 weights. If None, uses `model_weights/sam3.pt` inside `foundation_models`.
+            conf: Minimum confidence of a mask.
+            epsilon: Tolerance of the polygon simplification, as a fraction of the mask perimeter.
+            preview: Also save `rois_preview.png` (the image with the polygons drawn) next to the JSON.
+
+        Raises:
+            RuntimeError: If SAM3 finds no mask for some name; nothing is saved.
+        """
+        from ..foundation_models.open_vocab_detection import ObjectDetection  # loads torch/ultralytics only when used
+
+        prompts = prompts or {}
+        detector = ObjectDetection("image", model_name="sam3", model_weights=model_weights, conf=conf)
+        rois: Rois = {}
+
+        for name in names:
+            found = detector.segment(image, prompts.get(name, name), epsilon=epsilon)
+            if found is None:
+                raise RuntimeError(f"SAM3 found no {prompts.get(name, name)!r} for the ROI {name!r}: try another prompt, "
+                                   "a lower conf or draw it with create_rois. Nothing saved.")
+            rois[name], score = found
+
+        print(f"Saved {list(rois)} to {save_rois(rois, save_path)}")
+
+        if preview:
+            preview_path = preview_path_for(save_path)
+            cv2.imwrite(str(preview_path), draw_rois(image, rois))
+
+        return rois
 
 
     def run(self) -> Rois | None:
@@ -188,6 +242,20 @@ class RoiSelector:
                     self.close_polygon()
         finally:
             cv2.destroyWindow(WINDOW)
+
+
+def preview_path_for(rois_path: str | Path) -> Path:
+    """Preview image of a ROI JSON, next to it: `rois.json` -> `rois_preview.png`, `rois_ep3.json` -> `rois_preview_ep3.png`."""
+    rois_path = Path(rois_path)
+    stem = rois_path.stem
+    name = "rois_preview" + stem[len("rois"):] if stem.startswith("rois") else f"{stem}_preview"
+    return rois_path.with_name(f"{name}.png")
+
+
+def episode_rois_path(rois_dir: str | Path, episode: int) -> Path:
+    """ROIs of one episode inside `rois_dir`: `rois_ep<episode>.json` (the preview goes next to it as
+    `rois_preview_ep<episode>.png`). One file per episode, for scenes where the container or camera moves."""
+    return Path(rois_dir) / f"rois_ep{episode}.json"
 
 
 def select_rois(image: np.ndarray, names: list[str]) -> Rois | None:
@@ -220,7 +288,7 @@ def create_rois(image: np.ndarray, names: list[str], save_path: str | Path, prev
         raise RuntimeError("ROI drawing cancelled, nothing saved.")
     print(f"Saved {list(rois)} to {save_rois(rois, save_path)}")
     if preview:
-        preview_path = Path(save_path).with_name("rois_preview.png")
+        preview_path = preview_path_for(save_path)
         cv2.imwrite(str(preview_path), draw_rois(image, rois))
         print(f"Preview in {preview_path}")
     return rois

@@ -22,7 +22,7 @@ from eval_vla.metrics.long_horizon import LongHorizon
 from eval_vla.metrics.operation import Operation
 from eval_vla.metrics.statistical import Statistical
 from eval_vla.vision.camera import Camera
-from eval_vla.vision.roi_selector import RoiSelector
+from eval_vla.vision.roi_selector import RoiSelector, episode_rois_path
 from eval_vla.vision.viewer import make_viewer
 
 CALIBRATION_DIR = Path(__file__).resolve().parents[1] / "calibration"
@@ -88,13 +88,14 @@ def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.
     use_driver = False
     view = make_viewer(viewer, camera)
     driver = connect_driver(ip) if use_driver else FakeDriver()
-    rois = RoiSelector.load_or_create(CALIBRATION_DIR / task_name / "rois.json", ["table", "container"], lambda: camera.capture(CALIBRATION_DIR / task_name / "roi_image.png", countdown_s=2))
-    view.log_rois(rois)
+    rois_dir = CALIBRATION_DIR / task_name / run_dir.name  # one set of ROIs per episode: rois_ep<K>.json + rois_preview_ep<K>.png
 
     for ep in range(n_episodes):
         episode_dir = stats.episode_dir(ep)
         video_path = episode_dir / "video.mp4"
         before_task_image = camera.capture(episode_dir / "before.png")
+        rois = RoiSelector.load_or_create(episode_rois_path(rois_dir, ep), ["table", "container"], before_task_image)
+        view.log_rois(rois)
         camera.start_recording(video_path, preview=view.preview)
 
         start_time = time.perf_counter()
@@ -145,7 +146,8 @@ def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.
 
     view.close()
     camera.close()
-    print("Final eval time (segundos):", round(time.perf_counter() - start_eval_time, 3))
+    eval_time = time.perf_counter() - start_eval_time
+    print(f"Final eval time: {eval_time:.3f} segundos ({eval_time / 60:.2f} minutos)")
     print("Results and graphs in", run_dir)
 
 

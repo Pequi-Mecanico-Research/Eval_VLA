@@ -10,7 +10,7 @@ from pathlib import Path
 from ..base import EvalVLA, metric
 from ..config import SetupConfig
 from ..plots import plot_statistical
-from ..success_detection.open_vocab_detection import ObjectDetection
+from ..foundation_models.open_vocab_detection import ObjectDetection
 from ..tasks import TASKS, resolve_task_name
 
 SUCCESS_PROMPT = ["Toy Cube"]

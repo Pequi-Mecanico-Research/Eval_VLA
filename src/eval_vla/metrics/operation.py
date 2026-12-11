@@ -10,7 +10,7 @@ import trossen_arm
 from ..base import EvalVLA, metric
 from ..config import SetupConfig
 from ..plots import plot_operation
-from ..success_detection.open_vocab_detection import ObjectDetection
+from ..foundation_models.open_vocab_detection import ObjectDetection
 from ..tasks import CollisionObserver, end_effector_inertia, friction_efforts, read_friction
 
 HUMAN_PROMPTS = ["hand", "human_arm"]  # no spaces, so that "yoloe" accepts them too
@@ -25,7 +25,7 @@ COLLISION_MIN_THRESHOLD = 0.5                         # Nm, floor of the calibra
 COLLISION_MIN_SAMPLES = 5                             # consecutive samples of a same joint that validate a collision
 COLLISION_WARMUP_S = 0.5                              # s ignored at the start of the episode, while the residual settles
 GMO_GAIN = 20.0                                       # 1/s, observer gain K_O (residual time constant 1/K_O)
-JOINT_JERK_THRESHOLDS = [60.0] * 6          # rad/s^3 per arm joint, m/s^3 for the gripper
+JOINT_JERK_THRESHOLDS = [450.0, 350.0, 950.0, 1250.0, 250.0, 325.0, 300.0]  # rad/s^3 per arm joint, m/s^3 for the gripper (baseline: Eval_Folder_Test_2)
 JERK_MIN_OCCURRENCES = 3                              # threshold crossings of a same joint that flag the episode
 JERK_MEDIAN_WINDOW = 3                                # samples, removes single-sample spikes
 JERK_SMOOTHING_WINDOW = 5                             # samples, moving average applied after the median (to the velocity)

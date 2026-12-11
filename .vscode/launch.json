@@ -12,6 +12,18 @@
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "env": { "PYTHONPATH": "${workspaceFolder}:${workspaceFolder}/src" }
+        },
+        {
+            "name": "eval_from_dir (Eval_Folder_Test_2)",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "examples.eval_from_dir",
+            "args": ["--from_dir", "eval_results/Eval_Folder_Test_2", "--human_intervention"],
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": { "PYTHONPATH": "${workspaceFolder}:${workspaceFolder}/src" },
+            "justMyCode": true
         }
     ]
 }

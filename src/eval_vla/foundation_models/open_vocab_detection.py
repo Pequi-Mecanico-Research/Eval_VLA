@@ -41,12 +41,18 @@ MODEL_image_dim = {"sam2": 640, "sam3": 644, "yoloworld": 640, "yoloe": 640}
 MODEL_CONF = {"yoloworld": 0.5, "yoloe": 0.25}
 
 
-def frames_to_intervals(signal, fps, limiar_on=0.5, limiar_off=0.3, min_dur_s=1, juntar_gap_s=1.5):
+def frames_to_intervals(signal, fps, min_dur_s=1, juntar_gap_s=1.5):
+    """Time intervals (s) in which the frames have a detection.
+
+    `signal` has one score per frame: the best confidence among the valid detections, 0 without any. The detections
+    were already filtered by the model `conf`, so any score above 0 counts as a detection. Intervals of up to
+    `min_dur_s` are dropped and intervals separated by up to `juntar_gap_s` are merged.
+    """
     intervals, start = [], None
     for i, score in enumerate(signal):
-        if start is None and score >= limiar_on:
+        if start is None and score > 0:
             start = i
-        elif start is not None and score < limiar_off:
+        elif start is not None and score <= 0:
             intervals.append([start / fps, i / fps])
             start = None
     if start is not None:
@@ -64,7 +70,7 @@ def frames_to_intervals(signal, fps, limiar_on=0.5, limiar_off=0.3, min_dur_s=1,
 
 
 class ObjectDetection:
-    def __init__(self, mode: str, model_name: str = "sam3", model_weights: str | Path | None = None, image_dim: int | None = None, conf: float | None = None):
+    def __init__(self, mode: str, model_name: str = "sam3", model_weights: str | Path | None = None, image_dim: int | None = None, conf: float | None = None, verbose: bool = False):
         """Open-vocabulary detector (SAM2, SAM3, YOLO-World or YOLOE) used by the success and human-intervention metrics.
 
         Args:
@@ -97,6 +103,7 @@ class ObjectDetection:
 
         overrides = {"conf": conf,
                      "quantize": 16,
+                     "verbose": verbose, 
                      "save": mode == "video",  # image detections are saved by `_detect_image`, one file per call
                      "imgsz": image_dim or MODEL_image_dim[model_name],
                      "save_dir": str(self.save_dir)}
@@ -183,6 +190,45 @@ class ObjectDetection:
             result = self.predictor(text=prompt)[0]
         result.save(filename=str(self.save_dir / f"{self._timestamp()}.jpg"))  # image with the boxes drawn
         return result
+
+
+    def segment(self, image: np.ndarray, prompt: str, min_area: int = 200, epsilon: float = 0.005) -> tuple[list[list[int]], float] | None:
+        """Polygon of the most confident mask of `prompt` in `image`, for the automatic ROIs (`RoiSelector.create_automatic`).
+
+        Needs mode "image" and model "sam3" (its masks come at the size of `image`).
+
+        Args:
+            image: BGR image.
+            prompt: Text description of the object (e.g. "container").
+            min_area: Masks with a smaller area, in pixels of `image`, are ignored.
+            epsilon: Tolerance of the polygon simplification, as a fraction of the mask perimeter (higher = fewer vertices).
+
+        Returns:
+            `(polygon, confidence)`, the polygon as `[[x, y], ...]` in pixels of `image`, or None if nothing was found.
+        """
+        if self.mode != "image" or self.model != "sam3":
+            raise ValueError(f"segment needs mode='image' and model 'sam3', got {self.mode!r} / {self.model!r}")
+
+        result = self._detect_image(image, [prompt])
+        if result.masks is None or result.boxes is None or not len(result.boxes):
+            return None
+
+        height, width = image.shape[:2]
+        masks = result.masks.data.float().cpu().numpy()
+        for i in result.boxes.conf.float().cpu().argsort(descending=True).tolist():
+            mask = (masks[i] > 0.5).astype(np.uint8)
+            if mask.shape != (height, width):
+                mask = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST)
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            if not contours:
+                continue
+            contour = max(contours, key=cv2.contourArea)
+            if cv2.contourArea(contour) < min_area:
+                continue
+            polygon = cv2.approxPolyDP(contour, epsilon * cv2.arcLength(contour, True), True).reshape(-1, 2)
+            if len(polygon) >= 3:
+                return polygon.astype(int).tolist(), float(result.boxes.conf[i])
+        return None
 
 
     def _detect_video(self, video_path: str, prompt: list[str]):
