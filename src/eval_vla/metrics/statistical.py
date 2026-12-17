@@ -18,6 +18,15 @@ SUCCESS_MODEL = "sam3"
 SUCCESS_CONF = 0.5
 
 
+_UNITS = {"ms": 1 / 1000, "sec": 1, "min": 60, "hour": 3600}  # seconds per unit
+
+
+def _seconds_per_unit(unit: str) -> float:
+    if unit not in _UNITS:
+        raise ValueError(f"Unknown unit {unit!r}. Supported: {list(_UNITS)}")
+    return _UNITS[unit]
+
+
 def _round(value: float, precision: int) -> float:
     """Converts numpy scalars to float and rounds them for the report."""
     return round(float(value), precision)
@@ -47,6 +56,7 @@ class Statistical(EvalVLA):
         self.task_completion_std: float = None
 
         self.inference_latency_list: list = []
+        self._latency_episode: int = 0
         self.inference_latency_mean: float = None
         self.inference_latency_median: float = None
         self.inference_latency_std: float = None
@@ -131,7 +141,7 @@ class Statistical(EvalVLA):
             `task_completion_mean`, `_median` and `_std` over all episodes so far, and
             `task_completion_unit` (`unit`).
         """
-        self.task_completion_list.append((end_task_time - start_task_time) / {"sec": 1, "min": 60, "hour": 3600}[unit])
+        self.task_completion_list.append((end_task_time - start_task_time) / _seconds_per_unit(unit))
         self.task_completion_mean = np.mean(self.task_completion_list)
         self.task_completion_median = np.median(self.task_completion_list)
         self.task_completion_std = np.std(self.task_completion_list)
@@ -146,7 +156,7 @@ class Statistical(EvalVLA):
 
 
     @metric
-    def inference_latency(self, start_inference_time: float, end_inference_time: float, unit: str = "min", steps_per_episode: int = 0, precision: int = 3) -> dict[str, float]:
+    def inference_latency(self, start_inference_time: float, end_inference_time: float, unit: str = "ms", steps_per_episode: int = 0, precision: int = 3) -> dict[str, float]:
         """Measures the policy inference time of one step and accumulates statistics over the episode.
 
         Call once per policy step, wrapping only the policy call.
@@ -154,18 +164,24 @@ class Statistical(EvalVLA):
         Args:
             start_inference_time: Time right before the policy call, from `time.perf_counter()`, in seconds.
             end_inference_time: Time right after the policy call, from `time.perf_counter()`, in seconds.
-            steps_per_episode: Number of policy steps in one episode, used to restart the accumulated
-                latencies for the next episode.
+            unit: Unit of the returned latencies: "ms" (default), "sec", "min" or "hour". Use the same one in every step.
+            steps_per_episode: Optional. The accumulated latencies restart at every `end_episode`; if given, they also
+                restart after this many steps.
             precision: Decimal places used to round the returned values.
 
         Returns:
             dict with `inference_latency_list` (latency of this step), and
-            `inference_latency_mean`, `_median`, `_std` and `_p95` of the accumulated latencies, in seconds.
-        """
-        if len(self.inference_latency_list) >= steps_per_episode:
-            self.inference_latency_list = []
+            `inference_latency_mean`, `_median`, `_std` and `_p95` of the latencies accumulated in this episode,
+            and `inference_latency_unit` (`unit`).
 
-        self.inference_latency_list.append((end_inference_time - start_inference_time) / {"sec": 1, "min": 60, "hour": 3600}[unit])
+        Raises:
+            ValueError: If `unit` is not supported.
+        """
+        if self._latency_episode != self._episode or (steps_per_episode and len(self.inference_latency_list) >= steps_per_episode):
+            self.inference_latency_list = []
+            self._latency_episode = self._episode
+
+        self.inference_latency_list.append((end_inference_time - start_inference_time) / _seconds_per_unit(unit))
         self.inference_latency_mean = np.mean(self.inference_latency_list)
         self.inference_latency_median = np.median(self.inference_latency_list)
         self.inference_latency_std = np.std(self.inference_latency_list)
@@ -176,5 +192,6 @@ class Statistical(EvalVLA):
             "inference_latency_mean": _round(self.inference_latency_mean, precision),
             "inference_latency_median": _round(self.inference_latency_median, precision),
             "inference_latency_std": _round(self.inference_latency_std, precision),
+            "inference_latency_p95": _round(self.inference_latency_p95, precision),
             "inference_latency_unit": unit,
         }

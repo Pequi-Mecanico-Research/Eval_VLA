@@ -139,7 +139,7 @@ def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.
         long_horizon.end_episode()
 
         if not stats.success_rate_value:
-            analysis = FailureAnalysis(video_path)
+            analysis = FailureAnalysis(config, video_path, window_s=window_s, debug_video=debug_video, run_dir=run_dir, name="failure_analysis")
             print(f"[ep{ep}] vlm_failure_type:", analysis._results["vlm_failure_type"])
             analysis.end_episode(episode=ep + 1)
 

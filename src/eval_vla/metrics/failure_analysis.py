@@ -42,11 +42,11 @@ class FailureAnalysis(EvalVLA):
                 vlm_host: str = "http://localhost:11434", vlm_frames: int = 30,
                 debug_video: bool = False, vlm_timeout_s: float = 300.0,
                 vlm_num_ctx: int = 16384, run_dir: str | Path | None = None, name: str | None = None,
-                mode: str = "hf", model_weights: str | Path | None = None):
+                mode: str = "ollama", model_weights: str | Path | None = None):
         """Classifies the failure of `video_path` as soon as it is created.
 
-        `mode` is "hf" (default, uses `vlm_host`, `vlm_timeout_s` and `vlm_num_ctx`) or "ollama". `vlm_model` None uses the default
-        model of the mode.
+        `mode` is "ollama" (default, uses `vlm_host`, `vlm_timeout_s` and `vlm_num_ctx`) or "hf" (Hugging Face
+        `transformers`, uses `model_weights`). `vlm_model` None uses the default model of the mode.
         """
         super().__init__(config, output_dir, run_dir, name)
 

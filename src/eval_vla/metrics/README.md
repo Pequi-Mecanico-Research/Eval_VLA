@@ -60,12 +60,13 @@ Estrutura usada para cada método:
 
   | Variável | Descrição |
   |---|---|
+  | `unit` | Unidade das latências: `"ms"` (padrão), `"sec"`, `"min"` ou `"hour"`. Unidade inválida gera `ValueError`. |
   | `inference_time_start` | Tempo logo antes da chamada da política, de `time.perf_counter()`, em segundos. |
   | `inference_time_end` | Tempo logo depois da chamada da política, de `time.perf_counter()`, em segundos. |
-  | `steps_per_episode` | Número de passos da política em um episódio, usado para reiniciar as latências acumuladas no próximo episódio. |
+  | `steps_per_episode` | Opcional. As latências reiniciam a cada `end_episode`; se informado, também reiniciam após esse número de passos. |
   | `precision` | Casas decimais usadas para arredondar os valores retornados. |
 
-- **Retorno:** dict com `inference_latency_sec_list` (latência deste passo) e `inference_latency_sec_mean`, `_median`, `_std` e `_p95` das latências acumuladas, em segundos.
+- **Retorno:** dict com `inference_latency_list` (latência deste passo), `inference_latency_mean`, `_median`, `_std` e `_p95` das latências acumuladas no episódio, e `inference_latency_unit`.
 
 ---
 

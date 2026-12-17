@@ -168,7 +168,7 @@ def _infer_hf(frames: list[bytes], prompt: str, model: str, model_weights: str |
 def classify_failure(video_path: str | Path, task: str, success_criteria: str, window_s: float = 30.0,
                      n_frames: int = 16, model: str | None = None, host: str = "http://localhost:11434",
                      timeout_s: float = 300.0, debug_video_path: str | Path | None = None,
-                     num_ctx: int = 16384, mode: str = "hf",
+                     num_ctx: int = 16384, mode: str = "ollama",
                      model_weights: str | Path | None = None) -> tuple[str | None, str]:
     """Asks a vision-language model which failure type the end of the video shows.
 
