@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from eval_vla.config import SetupConfig
+from eval_vla.metrics.drift import Drift
 from eval_vla.metrics.failure_analysis import FailureAnalysis
 from eval_vla.metrics.long_horizon import LongHorizon
 from eval_vla.metrics.operation import COLLISION_RESIDUAL_THRESHOLDS, Operation
@@ -72,6 +73,16 @@ def _episode_files(folder: Path, k: int) -> tuple[Path, Path, Path] | None:
     return None
 
 
+def load_drift_episode(video: Path) -> dict | None:
+    """`drift_episode.npz` (state, actions, prompt and, optionally, the cameras) saved by `examples.eval` next to the
+    video of the episode. Old recordings do not have it."""
+    path = video.parent / "drift_episode.npz"
+    if not path.exists():
+        return None
+    with np.load(path) as data:
+        return dict(data)
+
+
 def discover_episodes(source: Path) -> list[dict]:
     """Lists the complete episodes (video + before + after) of every session folder, in recording order.
 
@@ -96,7 +107,7 @@ def discover_episodes(source: Path) -> list[dict]:
             if stat_json is None or op_json is None:
                 print(f"[warn] {folder.name}/ep{k}: no recorded arm metrics (episode interrupted?)")
             episodes.append({"source": f"{folder.name}/ep{k}", "video": video, "before": before, "after": after,
-                             "stat_json": stat_json, "op_json": op_json})
+                             "stat_json": stat_json, "op_json": op_json, "drift": load_drift_episode(video)})
     return episodes
 
 
@@ -156,7 +167,7 @@ def build_config(source: Path, episodes: list[dict]) -> SetupConfig:
 
 def main(from_dir: str = "eval_results/1_Eval_Folder_Test", window_s: float = 30.0, debug_video: bool = False,
          human_intervention: bool = False, no_failure_analysis: bool = False, vlm_model: str | None = None,
-         rois_dir: str | None = None) -> None:
+         rois_dir: str | None = None, drift_reference: str | None = "reference.npz") -> None:
     start_eval_time = time.perf_counter()
     source = Path(from_dir)
     episodes = discover_episodes(source)
@@ -170,6 +181,12 @@ def main(from_dir: str = "eval_results/1_Eval_Folder_Test", window_s: float = 30
     stats = Statistical(config, run_dir=run_dir, name="statistical")
     operation = Operation(config, episodes=len(episodes), run_dir=run_dir, name="operation")
     long_horizon = LongHorizon(config, run_dir=run_dir, name="long_horizon")
+    drift = Drift(config, drift_reference, run_dir=run_dir, name="drift") if drift_reference and Path(drift_reference).exists() else None
+    if drift is None:
+        print(f"[drift] reference {drift_reference!r} not found: drift metrics skipped")
+    elif not any(e["drift"] for e in episodes):
+        print("[drift] no episode has drift_episode.npz (recorded by examples.eval): drift metrics skipped")
+        drift = None
 
     # one set of ROIs per episode, in calibration/<task>/<run name>/ (or reused from --rois_dir)
     rois_dir = Path(rois_dir) if rois_dir else CALIBRATION_DIR / TASK_NAME / run_dir.name
@@ -205,6 +222,15 @@ def main(from_dir: str = "eval_results/1_Eval_Folder_Test", window_s: float = 30
             long_horizon.average_completed_sequence_length()
             long_horizon.failure_position_distribution()
 
+            if drift is not None:
+                if episode["drift"] is None:
+                    print(tag, "[warn] no drift_episode.npz: drift skipped")
+                else:
+                    print(tag, "contract:", drift.contract(episode["drift"]))
+                    print(tag, "state_drift:", drift.state_drift(episode["drift"]))
+                    print(tag, "action_drift:", drift.action_drift(episode["drift"]))
+                    drift.end_episode(source=episode["source"])
+
             long_horizon.end_episode(source=episode["source"])
             stats.end_episode(source=episode["source"])
             operation.end_episode(source=episode["source"])
@@ -221,6 +247,8 @@ def main(from_dir: str = "eval_results/1_Eval_Folder_Test", window_s: float = 30
             print(tag, "ERROR:")
             traceback.print_exc()
             stats._results, operation._results, long_horizon._results = {}, {}, {}
+            if drift is not None:
+                drift._results = {}
 
     # final graphs, from the CSVs with every episode of the run
     for family in (stats, operation, long_horizon):

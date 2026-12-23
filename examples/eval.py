@@ -12,11 +12,13 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import trossen_arm
 
 from examples.operation_eval import JOINT_NAMES
 from examples.widowx_driver_probe import connect_driver
 from eval_vla.config import SetupConfig
+from eval_vla.metrics.drift import Drift
 from eval_vla.metrics.failure_analysis import FailureAnalysis
 from eval_vla.metrics.long_horizon import LongHorizon
 from eval_vla.metrics.operation import Operation
@@ -57,7 +59,7 @@ class FakeDriver:
 
 def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.2", window_s: float = 30.0,
          debug_video: bool = False, viewer: str = "rerun", use_driver: bool = False, judge: str = "ollama",
-         robometer_url: str = "http://localhost:8000") -> None:
+         robometer_url: str = "http://localhost:8000", drift_reference: str | None = "reference.npz") -> None:
     start_eval_time = time.perf_counter()
     task_name = "Organize_the_table"
 
@@ -85,6 +87,11 @@ def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.
     operation = Operation(config, episodes=n_episodes, run_dir=run_dir, name="operation")
     long_horizon = LongHorizon(config, run_dir=run_dir, name="long_horizon", judge=judge, robometer_url=robometer_url)
 
+    # drift against the training data (reference.npz, built with `python -m eval_vla.metrics.drift build`); skipped without it
+    drift = Drift(config, drift_reference, run_dir=run_dir, name="drift") if drift_reference and Path(drift_reference).exists() else None
+    if drift is None:
+        print(f"[drift] reference {drift_reference!r} not found: drift metrics skipped")
+
     camera = Camera(2).open()
     use_driver = False
     view = make_viewer(viewer, camera)
@@ -100,12 +107,15 @@ def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.
         camera.start_recording(video_path, preview=view.preview)
 
         start_time = time.perf_counter()
+        states, actions = [], []  # per step, for drift: state = joint positions + external efforts, as in the training data
         for step in range(steps_per_episode):
             inference_start = time.perf_counter()
-            fake_policy(obs=None)
+            actions.append(fake_policy(obs=None))
             latency = stats.inference_latency(inference_start, time.perf_counter(), steps_per_episode=steps_per_episode)
 
-            external_efforts = dict(zip(JOINT_NAMES, (round(e, 2) for e in driver.get_all_external_efforts())))
+            efforts = list(driver.get_all_external_efforts())
+            states.append(list(driver.get_all_positions()) + efforts)
+            external_efforts = dict(zip(JOINT_NAMES, (round(e, 2) for e in efforts)))
             collision = operation.collision_rate(driver, mode="gmo" if use_driver else "driver")  # a fake arm has no torques to model
             jerks = operation.jerks_rate(driver)
 
@@ -133,6 +143,16 @@ def main(n_episodes: int = 5, steps_per_episode: int = 50, ip: str = "192.168.1.
         print(f"[ep{ep}] subtask_completion_rate:", long_horizon.subtask_completion_rate(video_path))
         print(f"[ep{ep}] average_completed_sequence_length:", long_horizon.average_completed_sequence_length())
         print(f"[ep{ep}] failure_position_distribution:", long_horizon.failure_position_distribution())
+
+        if drift is not None:
+            # same file `eval_from_dir` reads; the cameras (cam_high / cam_wrist / cam_low) are not recorded, so the contract reports them missing
+            episode = {"state": np.array(states, dtype=np.float32), "actions": np.array(actions, dtype=np.float32),
+                       "prompt": np.array(task_name.replace("_", " "))}
+            np.savez(episode_dir / "drift_episode.npz", **episode)
+            print(f"[ep{ep}] contract:", drift.contract(episode))
+            print(f"[ep{ep}] state_drift:", drift.state_drift(episode))
+            print(f"[ep{ep}] action_drift:", drift.action_drift(episode))
+            drift.end_episode()
 
         stats.end_episode()
         operation.end_episode()
