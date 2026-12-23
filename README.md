@@ -1,4 +1,4 @@
-# Pequi_Mêcanico_UFG-eval
+# Pequi_Mêcanico_UFG_EVAL
 
 [![Python](https://img.shields.io/badge/python-%3E%3D3.11-blue)](https://www.python.org/)
 [![GitHub stars](https://img.shields.io/github/stars/Pequi-Mecanico-Research/Eval_VLA)](https://github.com/Pequi-Mecanico-Research/Eval_VLA/stargazers)
@@ -140,7 +140,7 @@ from datetime import datetime
 from pathlib import Path
 
 from examples.operation_eval import JOINT_NAMES
-from examples.statistical_eval_image_diff import CALIBRATION_DIR, fake_policy, load_or_capture_reference
+from examples.full_eval import CALIBRATION_DIR, fake_policy
 from examples.widowx_driver_probe import connect_driver
 from eval_vla.config import SetupConfig
 from eval_vla.metrics.failure_analysis import FailureAnalysis
@@ -211,7 +211,7 @@ for ep in range(n_episodes):
         view.update(
             external_effort=external_efforts,
             gmo_residual=dict(zip(JOINT_NAMES, operation.gmo_residual)),
-            jerk_peaks=dict(zip([*JOINT_NAMES, "linear", "angular"], operation.jerks_peaks)),
+            jerk=dict(zip(JOINT_NAMES, operation.jerks_values)),
         )
 
     stats.task_completion_time(start_time, time.perf_counter())
