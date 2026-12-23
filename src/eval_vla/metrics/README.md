@@ -1,64 +1,64 @@
-# Métricas
+# Metrics
 
-Cada classe de métricas herda de `EvalVLA` e cada método decorado com `@metric` é uma métrica.
+Each metric class inherits from `EvalVLA`, and each method decorated with `@metric` is a metric.
 
-Estrutura usada para cada método:
+Structure used for each method:
 
-- **Para que serve:**
-- **O que faz:**
-- **Variáveis de entrada:**
-- **Retorno:**
+- **Purpose:**
+- **What it does:**
+- **Inputs:**
+- **Returns:**
 
 ---
 
 ## Statistical
 
-`statistical.py` — Relatório estatístico: taxa de sucesso, tempo de conclusão da tarefa (média e desvio padrão, em segundos) e latência de inferência no hardware em uso (média e p95).
+`statistical.py`: statistical report covering success rate, task completion time (mean and standard deviation, in seconds) and inference latency on the hardware in use (mean and p95).
 
 ### `success_rate`
 
-- **Para que serve:** Verificar se a política moveu os objetos da mesa para o recipiente.
-- **O que faz:** Conta os objetos nas ROIs antes e depois da ação da política e compara. O único modo disponível (`task_mode`) é:
-  - `"model_segmentation"`: conta os objetos de `prompt` dentro das ROIs usando `model`, em `before_task_image` e `after_task_image`. Precisa de `prompt` e `rois`.
-- **Variáveis de entrada:**
+- **Purpose:** Check whether the policy moved the objects from the table into the container.
+- **What it does:** Counts the objects in the ROIs before and after the policy acts and compares them. It has two modes (`task_mode`):
+  - `"model_segmentation"`: counts the `prompt` objects inside the ROIs using `model`, in `before_frame` and `after_frame`. Requires `prompt` and `rois`.
+  - `"image_diff"`: counts the objects by comparing each frame with `reference_frame` (empty table). Requires `reference_frame` and `rois`.
+- **Inputs:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
-  | `task_name` | Tarefa avaliada (atualmente apenas `"Organize_the_table"`). Aceita variações de maiúsculas, separadores (espaço, `_`, `-`, CamelCase), artigos e pequenos erros de digitação (ex.: `"organise the table"`). Nomes desconhecidos geram um aviso e contam como falha. |
-  | `task_mode` | Apenas `"model_segmentation"`; outros valores geram `ValueError`. |
-  | `before_task_image` | Imagem da mesa logo antes de a política agir. |
-  | `after_task_image` | Imagem da mesa logo depois de a política agir. |
-  | `prompt` | Nomes/descrições dos objetos a segmentar (padrão: `["Toy Cube"]`). |
-  | `rois` | Regiões de interesse onde os objetos começam (mesa) e terminam (recipiente). |
-  | `model_name` | Modelo de detecção usado no modo `"model_segmentation"`: `"sam3"`, `"yoloworld"` (mais leve e rápido), ou `"yoloe"` (o YOLOE não aceita prompts com espaço). |
-  | `model_weights` | Caminho do arquivo de pesos (ex.: `sam3.pt`) de `model_name`, usado em `"model_segmentation"`. Se `None`, procura em `model_weights/<model_name>.pt` dentro do pacote, que não vem no `pip install`; baixe em https://huggingface.co/facebook/sam3 (ver README da raiz). Só é lido na primeira vez que o detector é criado. Com `"yoloworld"`, o peso é baixado automaticamente nesse caminho se não existir (o nome deve ser oficial, ex.: `yolov8s-world.pt`). |
-  | `image_dim` | Tamanho (quadrado) da inferência. Se `None`, usa 640 no `"sam2"` e no `"yoloworld"` e 644 no `"sam3"` (múltiplos do stride). Só é lido na primeira vez que o detector é criado. |
-  | `conf` | Confiança mínima de uma detecção. Padrão 0.5; `None` usa o padrão do modelo (0.25 nos modelos SAM e no `"yoloe"`, 0.5 no `"yoloworld"`). Só é lido na primeira vez que o detector é criado. |
+  | `task_name` | Task being evaluated (currently only `"Organize_the_table"`). |
+  | `task_mode` | `"model_segmentation"` or `"image_diff"`. |
+  | `before_frame` | Image of the table right before the policy acts. |
+  | `after_frame` | Image of the table right after the policy acts. |
+  | `prompt` | Names/descriptions of the objects to segment. |
+  | `reference_frame` | Image of the empty table, used as the baseline in `"image_diff"` mode. |
+  | `rois` | Regions of interest where the objects start (table) and end up (container). |
+  | `model` | Segmentation model used in `"model_segmentation"` mode. |
+  | `debug_plots` | Saves the debug images of `"image_diff"` mode. |
+  | `weights` | Path to the weights file (e.g. `sam3.pt`) of `model`, used in `"model_segmentation"`. If `None`, looks for `model_weights/<model>.pt` inside the package, which is not shipped with `pip install`; download it from https://huggingface.co/facebook/sam3 (see the root README). Only read the first time the detector is created. |
 
-- **Retorno:** dict com `successes` (bool), `objects_on_table_before` e `objects_in_container_after` (int, ou `None` para tarefas desconhecidas).
+- **Returns:** dict with `successes` (bool), `objects_on_table_before` and `objects_in_container_after` (int, or `None` for unknown tasks).
 
 ### `task_completion_time`
 
-- **Para que serve:** Medir quanto tempo a política levou para concluir o episódio.
-- **O que faz:** Acumula as durações dos episódios e calcula média, mediana e desvio padrão. Chamar uma vez por episódio, depois que a política para de agir.
-- **Variáveis de entrada:**
+- **Purpose:** Measure how long the policy took to complete the episode.
+- **What it does:** Accumulates episode durations and computes mean, median and standard deviation. Call once per episode, after the policy stops acting.
+- **Inputs:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
-  | `start_time` | Início do episódio, de `time.perf_counter()`, em segundos. |
-  | `end_time` | Fim do episódio, de `time.perf_counter()`, em segundos. |
-  | `format` | Unidade das durações retornadas: `"sec"`, `"min"` (padrão) ou `"hour"`. Usar a mesma em todos os episódios. |
-  | `precision` | Casas decimais usadas para arredondar os valores retornados. |
+  | `start_time` | Episode start, from `time.perf_counter()`, in seconds. |
+  | `end_time` | Episode end, from `time.perf_counter()`, in seconds. |
+  | `precision` | Decimal places used to round the returned values. |
 
-- **Retorno:** dict com `task_completion_list` (duração deste episódio), `task_completion_mean`, `_median` e `_std` sobre todos os episódios até agora, e `task_completion_unit` (o `format` usado).
+- **Returns:** dict with `task_completion_sec_list` (this episode's duration) and `task_completion_sec_mean`, `_median` and `_std` over all episodes so far, in seconds.
 
 ### `inference_latency`
 
-- **Para que serve:** Medir o tempo de inferência da política em cada passo.
-- **O que faz:** Acumula as latências ao longo do episódio e calcula média, mediana, desvio padrão e p95. Chamar uma vez por passo, envolvendo apenas a chamada da política.
-- **Variáveis de entrada:**
+- **Purpose:** Measure the policy's inference time at each step.
+- **What it does:** Accumulates latencies over the episode and computes mean, median, standard deviation and p95. Call once per step, wrapping only the policy call.
+- **Inputs:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
   | `unit` | Unidade das latências: `"ms"` (padrão), `"sec"`, `"min"` ou `"hour"`. Unidade inválida gera `ValueError`. |
   | `inference_time_start` | Tempo logo antes da chamada da política, de `time.perf_counter()`, em segundos. |
@@ -72,78 +72,73 @@ Estrutura usada para cada método:
 
 ## Operation
 
-`operation.py` — Métricas operacionais: taxa de intervenção humana, detecção de colisão, detecção de jerks (movimentos bruscos) e taxa de falha de reset.
+`operation.py`: operational metrics covering human intervention rate, collision rate, jerk rate (abrupt movements) and reset failure rate.
 
 ### `human_intervention_rate`
 
-- **Para que serve:** Detectar se um humano entrou na cena durante o episódio, ou seja, precisou intervir manualmente.
-- **O que faz:** Segmenta o vídeo do episódio procurando o que está em `prompt` e retorna os intervalos de tempo com presença humana. Chamar uma vez por episódio, sobre o vídeo gravado.
-- **Variáveis de entrada:**
+- **Purpose:** Detect whether a human entered the scene during the episode, i.e. had to intervene manually.
+- **What it does:** Segments the episode video looking for what is in `prompt` and returns the time intervals with a human present. Call once per episode, on the recorded video.
+- **Inputs:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
-  | `video_path` | Vídeo do episódio. |
-  | `model_name` | Modelo de detecção usado para encontrar o humano no vídeo (padrão `"yoloworld"`): `"sam2"`, `"sam3"`, `"yoloworld"` (mais leve e rápido) ou `"yoloe"` (não aceita prompts com espaço). |
-  | `prompt` | Descrições do que conta como intervenção humana (padrão: `["hand", "human_arm"]`, sem espaço para também funcionar no `"yoloe"`). |
-  | `precision` | Casas decimais usadas para arredondar os valores retornados. |
-  | `model_weights` | Caminho do arquivo de pesos (ex.: `sam3.pt`) de `model_name`. Se `None`, procura em `model_weights/<model_name>.pt` dentro do pacote, que não vem no `pip install`; baixe em https://huggingface.co/facebook/sam3 (ver README da raiz). Só é lido na primeira vez que o detector é criado. Com `"yoloworld"`, o peso é baixado automaticamente nesse caminho se não existir (o nome deve ser oficial, ex.: `yolov8s-world.pt`). |
-  | `image_dim` | Tamanho (quadrado) da inferência. Se `None`, usa 640 no `"sam2"` e no `"yoloworld"` e 644 no `"sam3"` (múltiplos do stride). Só é lido na primeira vez que o detector é criado. |
-  | `conf` | Confiança mínima de uma detecção. Padrão 0.1 (baixo, para achar mãos parcialmente visíveis); `None` usa o padrão do modelo (0.70 nos SAM, 0.5 no `"yoloworld"`). Só é lido na primeira vez que o detector é criado. |
-  | `**detection_kwargs` | Argumentos extras repassados para `ObjectDetection.run`. |
+  | `video_path` | Episode video. |
+  | `model` | Segmentation model used to find the human in the video. |
+  | `prompt` | Descriptions of what counts as human intervention (e.g. `"hand"`, `"human arm"`). |
+  | `precision` | Decimal places used to round the returned values. |
+  | `weights` | Path to the weights file (e.g. `sam3.pt`) of `model`. If `None`, looks for `model_weights/<model>.pt` inside the package, which is not shipped with `pip install`; download it from https://huggingface.co/facebook/sam3 (see the root README). Only read the first time the detector is created. |
+  | `**detection_kwargs` | Extra arguments forwarded to `ObjectDetection.run`. |
 
-- **Retorno:** dict com `human_interventions` (número de intervalos com humano), `human_intervention_sec` (tempo total com humano), `human_intervention_intervals` (lista de (início, fim) em segundos) e `human_intervention_rate` (fração dos `episodes` com ao menos uma intervenção até agora).
+- **Returns:** dict with `human_interventions` (number of intervals with a human), `human_intervention_sec` (total time with a human), `human_intervention_intervals` (list of (start, end) in seconds) and `human_intervention_rate` (fraction of `episodes` with at least one intervention so far).
 
 ### `collision_rate`
 
-- **Para que serve:** Detectar contato não intencional (colisão) durante o episódio a partir dos torques das juntas.
-- **O que faz:** Chamar a cada passo de controle. No modo `"gmo"`, um observador de momento generalizado estima o torque externo com o modelo dinâmico (URDF, com o efetuador e o atrito configurados no driver) e as posições, velocidades, acelerações e esforços medidos; no modo `"driver"`, usa os esforços externos informados pelo driver. A colisão é validada quando o sinal de uma mesma junta fica acima do limite por `min_samples` chamadas consecutivas. Os primeiros 0,5 s de cada episódio e timestamps repetidos são ignorados.
-- **Calibração (recomendada):** rode um episódio representativo **sem contato** e chame `operation.save_collision_calibration("calibration/collision_gmo.json")` antes de `end_episode()`; depois passe o arquivo em `calibration`. No exemplo: `uv run -m examples.operation_eval --calibrate_collision`. Para conferir o modelo com o braço parado: `uv run -m examples.collision_model_check`.
-- **Variáveis de entrada:**
+- **Purpose:** Detect unintended contact (collision) during the episode from the arm's joint torques.
+- **What it does:** Call at every control step. Keeps the per-joint signal peak over the episode and flags a collision when any peak exceeds its threshold. Modes (`mode`):
+  - `"gmo"`: generalized momentum observer. The residual estimates the external torque using the arm's dynamic model (URDF) and the measured positions, velocities and efforts.
+  - `"driver"`: uses the external efforts already reported by the arm driver.
+- **Inputs:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
-  | `driver` | Driver do braço Trossen conectado, lido a cada chamada. O efetuador configurado nele precisa ser o físico. |
-  | `mode` | `"gmo"` ou `"driver"`. |
-  | `thresholds` | Valor absoluto máximo aceito por junta do braço, em Nm, quando não há `calibration`. |
-  | `gain` | Ganho K_O do observador no modo `"gmo"`, em 1/s. Valores maiores reagem mais rápido, mas adicionam ruído. |
-  | `precision` | Casas decimais usadas para arredondar os valores retornados. |
-  | `calibration` | JSON da calibração: subtrai a média de cada junta e usa o limite `max(k·σ, 0,5 Nm)`. Lido na primeira chamada de cada episódio. |
-  | `k` | Número de desvios-padrão do limite calibrado (padrão 5). |
-  | `min_samples` | Amostras consecutivas acima do limite que validam a colisão (padrão 5). |
+  | `driver` | Connected Trossen arm driver, read on every call. |
+  | `mode` | `"gmo"` or `"driver"`. |
+  | `thresholds` | Maximum accepted absolute value per arm joint, in Nm. |
+  | `gain` | Observer gain K_O in `"gmo"` mode, in 1/s. Higher values react faster but add noise. |
+  | `precision` | Decimal places used to round the returned values. |
 
-- **Retorno:** dict com `collision_mode`, `collision_detected` (neste episódio), `collision_values` (sinal atual por junta, sem a média), `collision_thresholds`, `collision_streaks` (maior sequência acima do limite por junta), `collision_min_samples` `collision_peaks` (maior valor absoluto por junta no episódio) e `collision_episode` (lista dos steps do episódio em que alguma junta passou do limite; um step é cada chamada da função, começando em 0). Levanta `ValueError` para modo inválido ou calibração de outro modo, e `FileNotFoundError` se o arquivo não existir.
+- **Returns:** dict with `collision_mode`, `collision_detected` (in this episode), `collision_rate` (fraction of `episodes` with a collision so far), `collision_thresholds` and `collision_values` (peak per joint). Raises `ValueError` if `mode` is neither `"gmo"` nor `"driver"`.
 
 ### `jerks_rate`
 
-- **Para que serve:** Detectar movimento brusco (mudança abrupta de aceleração) das juntas durante o episódio.
-- **O que faz:** Chamar a cada passo de controle. O driver da Trossen sempre devolve aceleração zero, então o jerk é a **segunda derivada da velocidade**: as velocidades das juntas passam por uma mediana móvel (remove picos de 1 amostra) e uma média móvel (reduz ruído), e o jerk é a diferença de duas acelerações consecutivas (diferenças finitas da velocidade filtrada) dividida pelo tempo entre elas. Cada vez que o `|jerk|` de uma junta passa do limite conta 1 ocorrência (precisa voltar para baixo para contar de novo). O episódio é marcado quando uma mesma junta atinge `min_occurrences`. As janelas são em amostras: as primeiras `median_window + smoothing_window` chamadas do episódio retornam jerk zero (duas derivadas precisam de 3 amostras filtradas). Chamadas com timestamp repetido são ignoradas pelo filtro, mas contam como step. Um step é cada chamada da função no episódio (começando em 0).
-- **Variáveis de entrada:**
+- **Purpose:** Detect abrupt motion (sudden change in acceleration) during the episode.
+- **What it does:** Call at every control step. Jerk is the derivative of the accelerations over the episode; it keeps the peak per joint and for the end effector, and flags the episode when any peak exceeds its threshold.
+- **Inputs:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
-  | `driver` | Driver do braço Trossen conectado, lido a cada chamada. |
-  | `joint_jerk_thresholds` | Jerk máximo aceito por junta, em rad/s³ (m/s³ para a garra). Calculado pela 2ª derivada da velocidade filtrada: calibre no robô. |
-  | `min_occurrences` | Ocorrências de uma mesma junta para marcar o episódio (padrão 3). |
-  | `median_window` | Amostras da mediana móvel (padrão 3). Lido na primeira chamada de cada episódio. |
-  | `smoothing_window` | Amostras da média móvel (padrão 5). Lido na primeira chamada de cada episódio. |
-  | `precision` | Casas decimais usadas para arredondar os valores retornados. |
+  | `driver` | Connected Trossen arm driver, read on every call. |
+  | `joint_jerk_thresholds` | Maximum accepted jerk per joint, in rad/s³ (m/s³ for the gripper). |
+  | `linear_jerk_threshold` | Maximum accepted linear jerk of the end effector, in m/s³. |
+  | `angular_jerk_threshold` | Maximum accepted angular jerk of the end effector, in rad/s³. |
+  | `precision` | Decimal places used to round the returned values. |
 
-- **Retorno:** dict com `jerks_detected` (neste episódio), `jerks_values` (jerk atual por junta, com sinal), `jerks_thresholds`, `jerks_exceedances` (ocorrências por junta no episódio), `jerks_min_occurrences`, `jerks_peaks` (maior `|jerk|` por junta no episódio) e `jerks_episode` (lista dos steps do episódio em que alguma junta passou do limite). No CSV, `jerks_values` é o do último passo do episódio. Como mudou de aceleração para velocidade, os limites de `joint_jerk_thresholds` precisam ser recalibrados.
+- **Returns:** dict with `jerks_detected` (in this episode), `jerks_rate` (fraction of episodes with jerks so far), `jerks_thresholds` and `jerks_values` (peaks per joint, then linear and angular).
 
 ### `reset_failure_rate`
 
-- **Para que serve:** Verificar se o braço voltou à pose de reset (sleep), ou seja, se o procedimento de reset funcionou.
-- **O que faz:** Compara as posições atuais das juntas com a pose de reset e marca falha se algum erro passar da tolerância. Chamar uma vez por episódio, quando o braço deveria estar na pose de reset.
-- **Variáveis de entrada:**
+- **Purpose:** Check whether the arm returned to the reset (sleep) pose, i.e. whether the reset procedure worked.
+- **What it does:** Compares the current joint positions with the reset pose and flags a failure if any error exceeds the tolerance. Call once per episode, when the arm should be in the reset pose.
+- **Inputs:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
-  | `driver` | Driver do braço Trossen conectado, lido na chamada. |
-  | `sleep_positions` | Posições esperadas das juntas na pose de reset, nas unidades do driver. |
-  | `tolerance` | Erro absoluto máximo aceito por junta; acima dele o reset conta como falho. |
-  | `precision` | Casas decimais usadas para arredondar os valores retornados. |
+  | `driver` | Connected Trossen arm driver, read on the call. |
+  | `sleep_positions` | Expected joint positions in the reset pose, in driver units. |
+  | `tolerance` | Maximum accepted absolute error per joint; above it the reset counts as failed. |
+  | `precision` | Decimal places used to round the returned values. |
 
-- **Retorno:** dict com `reset_failed` (neste episódio), `reset_max_joint_error`, `reset_joint_errors` (por junta), `reset_tolerance` e `reset_failure_rate` (fração dos episódios com reset falho até agora).
+- **Returns:** dict with `reset_failed` (in this episode), `reset_max_joint_error`, `reset_joint_errors` (per joint) and `reset_failure_rate` (fraction of episodes with a failed reset so far).
 
 ---
 
@@ -164,7 +159,7 @@ As subtarefas de cada tarefa ficam em `TASK_SUBTASKS` (chave = `config.task_name
 - **O que faz:** Envia o vídeo do episódio ao `judge` e guarda em que momento cada subtarefa foi concluída. Chamar uma vez por episódio, antes dos outros dois métodos, que reutilizam essa análise.
 - **Variáveis de entrada:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
   | `video_path` | Vídeo do episódio. |
 
@@ -176,7 +171,7 @@ As subtarefas de cada tarefa ficam em `TASK_SUBTASKS` (chave = `config.task_name
 - **O que faz:** Chamar uma vez por episódio, depois de `subtask_completion_rate`.
 - **Variáveis de entrada:**
 
-  | Variável | Descrição |
+  | Variable | Description |
   |---|---|
   | `subtasks_completed` | Opcional. Um bool por subtarefa; padrão é o resultado do último `subtask_completion_rate`. |
 
@@ -193,25 +188,23 @@ As subtarefas de cada tarefa ficam em `TASK_SUBTASKS` (chave = `config.task_name
 
 ## FailureAnalysis
 
-`failure_analysis.py` — Análise de falhas. Classifica o episódio em tipos de falha: percepção, compreensão de linguagem, planejamento, preensão (grasp), controle, recuperação e hardware/calibração.
+`failure_analysis.py`: failure analysis. Classifies the episode into failure types: perception, language understanding, planning, grasping, control, recovery and hardware/calibration.
 
 ### `vlm_failure_type`
 
-- **Para que serve:** Descobrir, com um modelo visão-linguagem (VLM, via Ollama ou Hugging Face), qual tipo de falha o vídeo do episódio mostra.
-- **O que faz:** Amostra `vlm_frames` frames dos últimos `window_s` segundos do vídeo e os envia ao VLM junto com o nome da tarefa e o critério de sucesso do config. Roda automaticamente quando `FailureAnalysis` é criada.
-- **Variáveis de entrada:** O método não recebe argumentos; as entradas são definidas no `__init__`.
+- **Purpose:** Find out, using a vision-language model (VLM, via Ollama), which failure type the episode video shows.
+- **What it does:** Samples `vlm_frames` frames from the last `window_s` seconds of the video and sends them to the VLM together with the task name and the success criterion from the config. Runs automatically when `FailureAnalysis` is created.
+- **Inputs:** The method takes no arguments; the inputs are set in `__init__`.
 
-  | Variável (`__init__`) | Descrição |
+  | Variable (`__init__`) | Description |
   |---|---|
-  | `video_path` | Vídeo do episódio analisado. |
-  | `window_s` | Janela final do vídeo (em segundos) usada na análise. |
-  | `vlm_model` | Modelo usado. Padrão: `qwen3.5:latest` no modo `"ollama"` e `Qwen/Qwen3.5-9B` no modo `"hf"`. |
-  | `mode` | `"ollama"` (padrão) ou `"hf"` (inferência local com `transformers`; instale com `pip install "eval_vla[hf]"`). `vlm_host`, `vlm_timeout_s` e `vlm_num_ctx` só valem no `"ollama"`. |
-  | `model_weights` | Só no `"hf"`: pasta dos pesos (uma por modelo), baixados nela se ainda não existirem (cerca de 19 GB no 9B). Se `None`, usa `model_weights/<nome do modelo>` dentro do pacote. |
-  | `vlm_host` | Endereço do servidor Ollama. |
-  | `vlm_frames` | Número de frames amostrados para o VLM. |
-  | `debug_video` | Salva um vídeo com os frames enviados ao VLM. |
-  | `vlm_timeout_s` | Tempo limite da requisição ao VLM, em segundos. |
-  | `vlm_num_ctx` | Tamanho do contexto (`num_ctx`) do VLM. |
+  | `video_path` | Episode video being analyzed. |
+  | `window_s` | Final window of the video (in seconds) used in the analysis. |
+  | `vlm_model` | Ollama model used (default `qwen3.5:latest`). |
+  | `vlm_host` | Ollama server address. |
+  | `vlm_frames` | Number of frames sampled for the VLM. |
+  | `debug_video` | Saves a video with the frames sent to the VLM. |
+  | `vlm_timeout_s` | VLM request timeout, in seconds. |
+  | `vlm_num_ctx` | VLM context size (`num_ctx`). |
 
-- **Retorno:** dict com `vlm_failure_type` (nome de um `FailureType`, ou `None` se a resposta não foi reconhecida), `vlm_model` e `vlm_raw_reply` (resposta do modelo em texto).
+- **Returns:** dict with `vlm_failure_type` (name of a `FailureType`, or `None` if the reply was not recognized), `vlm_model` and `vlm_raw_reply` (the model's text reply).
