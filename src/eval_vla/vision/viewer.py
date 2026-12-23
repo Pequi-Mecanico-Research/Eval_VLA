@@ -17,6 +17,9 @@ class OpenCVViewer:
     def update(self, **series: Mapping[str, float]) -> None:
         self.camera.show_preview()
 
+    def log_rois(self, rois) -> None:
+        """No-op: the OpenCV preview does not draw ROIs."""
+
     def close(self) -> None:
         pass
 
@@ -55,6 +58,12 @@ class RerunViewer:
             views = [rrb.Spatial2DView(origin="camera", name="camera")]
             views += [rrb.TimeSeriesView(origin=name, name=name) for name in sorted(self.series)]
             rr.send_blueprint(rrb.Blueprint(rrb.Grid(*views)))
+
+    def log_rois(self, rois) -> None:
+        """Draws the ROIs (`name -> polygon`) over the camera image."""
+        from .roi_selector import rois_to_rerun
+
+        rois_to_rerun(rois, entity_path="camera/rois")
 
     def close(self) -> None:
         self.rr.rerun_shutdown()
