@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import csv
+import textwrap
 import warnings
 from pathlib import Path
 
@@ -32,7 +33,8 @@ COLORS = {"blue": "#268BD2", "orange": "#CB4B16", "green": "#859900", "red": "#D
           "bright_orange": "#F28C1E", "azure": "#1E84F2",  # azure is the complement of bright_orange on the color wheel
           "aqua": "#1FBF9F", "crimson": "#BF1F3F",         # crimson is the complement of aqua
           "blue_black": "#0B1522", "dark_brown": "#5A2E0C",  # dark_brown is the complement of blue_black
-          "olive": "#C4BF6C"}                                  # olive is the complement of purple
+          "olive": "#C4BF6C",                                  # olive is the complement of purple
+          "magenta": "#D33682"}                                # long_horizon, used by no other metric
 
 # (True / error color, False / ok color) of each boolean metric: the second is the complement of the first
 METRIC_COLORS = {"collision": (COLORS["blue_black"], COLORS["dark_brown"]),
@@ -343,7 +345,7 @@ def plot_long_horizon(csv_path: str | Path, out_dir: str | Path, title: str = ""
         for ax, column, label, name in ((ax_rate, "subtask_completion_rate", "fraction of subtasks", "Subtask completion rate"),
                                         (ax_length, "average_completed_sequence_length", "subtasks", "Average completed sequence length")):
             if _has(data, column):
-                ax.plot(episodes, _floats(data[column]), marker="o", color=COLORS["blue"])
+                ax.plot(episodes, _floats(data[column]), marker="o", color=COLORS["magenta"])
                 ax.set(ylabel=label, title=name)
                 _episodes(ax)
             else:
@@ -353,22 +355,22 @@ def plot_long_horizon(csv_path: str | Path, out_dir: str | Path, title: str = ""
                                             data.get("failure_subtask", [None] * len(data.get("failure_position", [])))) if p]
         if positions:
             names = dict(sorted(positions))
-            labels = [f"{p}. {names[p]}" if names[p] else str(p) for p in names]
+            labels = [textwrap.fill(f"{p}. {names[p]}" if names[p] else str(p), 14) for p in names]
             counts = [sum(p == q for q, _ in positions) for p in names]
-            bars = ax_position.barh(labels, counts, color=COLORS["red"])
+            bars = ax_position.bar(labels, counts, color=COLORS["magenta"])
             ax_position.bar_label(bars, padding=3)
-            ax_position.invert_yaxis()
-            ax_position.xaxis.set_major_locator(MaxNLocator(integer=True))
-            ax_position.set(xlabel="episodes", title="Failure positions (first failed subtask)")
+            ax_position.yaxis.set_major_locator(MaxNLocator(integer=True))
+            ax_position.set(ylabel="episodes", title="Failure positions (first failed subtask)")
         else:
             _empty(ax_position, "Failure positions")
 
-        times = [t for t in data.get("failure_time_s", []) if t not in (None, "")]
-        if times:
-            ax_time.hist(_floats(times), bins="auto", color=COLORS["red"])
-            ax_time.yaxis.set_major_locator(MaxNLocator(integer=True))
-            ax_time.set(xlabel="seconds from episode start", ylabel="episodes", title="Failure time")
+        failed = [(e, t) for e, t in zip(data.get("episode", []), data.get("failure_time_s", [])) if t not in (None, "")]
+        if failed:
+            ax_time.scatter(*zip(*failed), s=70, color=COLORS["magenta"], edgecolors="white", zorder=3)
+            ax_time.set(ylabel="seconds from episode start", title="Failure time per episode")
+            _episodes(ax_time)
+            ax_time.set_xlim(episodes.min() - 0.5, episodes.max() + 0.5)  # every episode; the ones without failure stay empty
         else:
-            _empty(ax_time, "Failure time")
+            _empty(ax_time, "Failure time per episode")
 
         return _save(fig, out_dir, "long_horizon")

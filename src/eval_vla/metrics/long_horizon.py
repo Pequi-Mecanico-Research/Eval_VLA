@@ -7,7 +7,7 @@ import numpy as np
 from ..base import EvalVLA, metric
 from ..config import SetupConfig
 from ..plots import plot_long_horizon
-from ..success_detection.subtask_judge import ollama_subtask_times, robometer_subtask_times
+from ..foundation_models.subtask_judge import ollama_subtask_times, robometer_subtask_times
 
 TASK_SUBTASKS: dict[str, list[str]] = {
     "Organize_the_table": [

@@ -9,7 +9,7 @@ import pytest
 from eval_vla.config import SetupConfig
 from eval_vla.metrics import long_horizon as lh_module
 from eval_vla.metrics.long_horizon import LongHorizon
-from eval_vla.success_detection import subtask_judge
+from eval_vla.foundation_models import subtask_judge
 
 CONFIG = SetupConfig(
     robot_embodiment={}, camera_configuration={}, action_space={}, control_frequency=10.0,

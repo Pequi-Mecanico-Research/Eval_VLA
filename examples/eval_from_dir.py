@@ -201,10 +201,9 @@ def main(from_dir: str = "eval_results/1_Eval_Folder_Test", window_s: float = 30
             successes += success
             print(tag, "success:", success, "| before:", result["task_before"][-1], "| after:", result["task_after"][-1])
 
-            subtasks_completed = [success]
-            long_horizon.subtask_completion_rate(subtasks_completed)
-            long_horizon.average_completed_sequence_length(subtasks_completed)
-            long_horizon.failure_position_distribution(subtasks_completed)
+            print(tag, "long_horizon:", long_horizon.subtask_completion_rate(episode["video"])["episode_subtask_completion_rate"])
+            long_horizon.average_completed_sequence_length()
+            long_horizon.failure_position_distribution()
 
             long_horizon.end_episode(source=episode["source"])
             stats.end_episode(source=episode["source"])
